@@ -1,9 +1,10 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
 const ticks=[...Array(72)].map((_,i)=>i);
+const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
 export default function Home(){
   const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
-  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false);
+  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState(null);
   const hist=useRef([]),audio=useRef(null);
   useEffect(()=>{setPass(localStorage.getItem("up")||"");try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}},[]);
   const saveMems=m=>{setMems(m);localStorage.setItem("um",JSON.stringify(m))};
@@ -19,11 +20,21 @@ export default function Home(){
   async function ask(q){
     if(!q.trim())return;
     if(!pass){setCap("Set your passcode in Settings first.");setShow(true);return}
-    setState("thinking");setCap(q);
+    setState("thinking");setCap(q);setAppr(null);
     try{
       const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,memories:mems,history:hist.current,passcode:pass})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
-      hist.current.push({role:"user",text:q},{role:"model",text:d.reply});setCap(d.reply);speak(d.reply);
+      hist.current.push({role:"user",text:q},{role:"model",text:d.reply});setCap(d.reply);if(d.approval)setAppr(d.approval);speak(d.reply);
+    }catch(e){setCap("Error: "+e.message);setState("idle")}
+  }
+  async function decide(yes){
+    const a=appr;setAppr(null);
+    if(!yes){setCap("Cancelled. Nothing was added.");return}
+    setState("thinking");
+    try{
+      const r=await fetch("/api/approve",{method:"POST",body:JSON.stringify({tool:a.tool,args:a.args,passcode:pass})});
+      const d=await r.json();if(!r.ok)throw new Error(d.error);
+      setCap(d.message);speak(d.message);
     }catch(e){setCap("Error: "+e.message);setState("idle")}
   }
   function listen(){
@@ -58,6 +69,12 @@ export default function Home(){
       </svg>
     </div>
     <div style={{textAlign:"center",margin:"8px 0 14px",padding:"12px 18px",borderRadius:22,border:"1px solid rgba(255,255,255,.14)",background:"rgba(14,20,36,.72)",fontWeight:700,minHeight:48,whiteSpace:"pre-wrap"}}>{cap}</div>
+    {appr&&<div style={{background:"#F7F8FC",color:"#0E1424",border:"2px solid #FF7A1A",borderRadius:20,padding:16,marginBottom:14}}>
+      <b>Approval needed: add to calendar</b>
+      <div style={{margin:"8px 0"}}><b>{appr.args?.title}</b><br/>{fmt(appr.args?.start)} to {fmt(appr.args?.end)}</div>
+      <button style={{...btn,background:"#FF7A1A"}} onClick={()=>decide(true)}>Approve</button>
+      <button style={{...btn,marginLeft:8,border:"1.5px solid #DC2626",color:"#DC2626",background:"none"}} onClick={()=>decide(false)}>Cancel</button>
+    </div>}
     <form onSubmit={e=>{e.preventDefault();ask(txt);setTxt("")}} style={{display:"flex",gap:8}}>
       <input value={txt} onChange={e=>setTxt(e.target.value)} placeholder="Ask Ultron…" style={{...inp,flex:1,background:"rgba(14,20,36,.72)",color:"#fff",border:"1px solid rgba(255,255,255,.14)"}}/>
       <button style={{...btn,background:"#FF7A1A"}}>Send</button>
