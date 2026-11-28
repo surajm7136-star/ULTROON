@@ -9,18 +9,22 @@ export default function Home(){
   const saveMems=m=>{setMems(m);localStorage.setItem("um",JSON.stringify(m))};
   async function speak(t){
     if(muted){setState("idle");return}
-    try{const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:t,passcode:pass})});
-      if(!r.ok)throw 0;const a=new Audio(URL.createObjectURL(await r.blob()));audio.current=a;
-      setState("speaking");a.onended=()=>setState("idle");await a.play()}catch{setState("idle")}
+    try{
+      const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:t,passcode:pass})});
+      if(!r.ok)throw new Error("Voice "+r.status+": "+(await r.text()).slice(0,120));
+      const a=new Audio(URL.createObjectURL(await r.blob()));audio.current=a;
+      setState("speaking");a.onended=()=>setState("idle");await a.play();
+    }catch(e){setCap(t+"\n\n("+e.message+")");setState("idle")}
   }
   async function ask(q){
     if(!q.trim())return;
     if(!pass){setCap("Set your passcode in Settings first.");setShow(true);return}
     setState("thinking");setCap(q);
-    try{const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,memories:mems,history:hist.current,passcode:pass})});
+    try{
+      const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,memories:mems,history:hist.current,passcode:pass})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
-      hist.current.push({role:"user",text:q},{role:"model",text:d.reply});setCap(d.reply);speak(d.reply)}
-    catch(e){setCap("Error: "+e.message);setState("idle")}
+      hist.current.push({role:"user",text:q},{role:"model",text:d.reply});setCap(d.reply);speak(d.reply);
+    }catch(e){setCap("Error: "+e.message);setState("idle")}
   }
   function listen(){
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -53,7 +57,7 @@ export default function Home(){
         <circle cx="200" cy="200" r="22" fill="none" stroke="#fff" strokeWidth="4"/><circle cx="200" cy="200" r="11" fill="#fff"/>
       </svg>
     </div>
-    <div style={{textAlign:"center",margin:"8px 0 14px",padding:"12px 18px",borderRadius:22,border:"1px solid rgba(255,255,255,.14)",background:"rgba(14,20,36,.72)",fontWeight:700,minHeight:48}}>{cap}</div>
+    <div style={{textAlign:"center",margin:"8px 0 14px",padding:"12px 18px",borderRadius:22,border:"1px solid rgba(255,255,255,.14)",background:"rgba(14,20,36,.72)",fontWeight:700,minHeight:48,whiteSpace:"pre-wrap"}}>{cap}</div>
     <form onSubmit={e=>{e.preventDefault();ask(txt);setTxt("")}} style={{display:"flex",gap:8}}>
       <input value={txt} onChange={e=>setTxt(e.target.value)} placeholder="Ask Ultron…" style={{...inp,flex:1,background:"rgba(14,20,36,.72)",color:"#fff",border:"1px solid rgba(255,255,255,.14)"}}/>
       <button style={{...btn,background:"#FF7A1A"}}>Send</button>
