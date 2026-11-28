@@ -2,9 +2,10 @@
 import {useState,useEffect,useRef} from "react";
 const ticks=[...Array(72)].map((_,i)=>i);
 const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
+const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
 export default function Home(){
   const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
-  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState(null);
+  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]);
   const hist=useRef([]),audio=useRef(null);
   useEffect(()=>{setPass(localStorage.getItem("up")||"");try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}},[]);
   const saveMems=m=>{setMems(m);localStorage.setItem("um",JSON.stringify(m))};
@@ -20,23 +21,26 @@ export default function Home(){
   async function ask(q){
     if(!q.trim())return;
     if(!pass){setCap("Set your passcode in Settings first.");setShow(true);return}
-    setState("thinking");setCap(q);setAppr(null);
+    setState("thinking");setCap(q);setAppr([]);
     try{
       const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,memories:mems,history:hist.current,passcode:pass})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
-      hist.current.push({role:"user",text:q},{role:"model",text:d.reply});setCap(d.reply);if(d.approval)setAppr(d.approval);speak(d.reply);
+      hist.current.push({role:"user",text:q},{role:"model",text:d.reply});
+      setCap(d.reply);if(d.approvals)setAppr(d.approvals.map((a,i)=>({...a,id:Date.now()+"-"+i})));
+      speak(d.reply);
     }catch(e){setCap("Error: "+e.message);setState("idle")}
   }
-  async function decide(yes){
-    const a=appr;setAppr(null);
-    if(!yes){setCap("Cancelled. Nothing was added.");return}
+  async function decide(a,yes){
+    const rest=appr.filter(x=>x.id!==a.id);setAppr(rest);
+    if(!yes){setCap("Cancelled. Nothing was sent.");return}
     setState("thinking");
     try{
       const r=await fetch("/api/approve",{method:"POST",body:JSON.stringify({tool:a.tool,args:a.args,passcode:pass})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
-      setCap(d.message);speak(d.message);
-    }catch(e){setCap("Error: "+e.message);setState("idle")}
+      setCap(d.message);if(!rest.length)speak(d.message);else setState("idle");
+    }catch(e){setCap("Error: "+e.message);setState("idle");setAppr(p=>[...p,a])}
   }
+  const editText=(id,t)=>setAppr(p=>p.map(x=>x.id===id?{...x,args:{...x.args,text:t}}:x));
   function listen(){
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){setCap("Voice input needs Chrome. Type instead.");return}
@@ -45,7 +49,7 @@ export default function Home(){
   }
   const sp={idle:40,listening:8,thinking:5,speaking:14}[state];
   return(<main style={{minHeight:"100vh",padding:"env(safe-area-inset-top) 16px 40px",maxWidth:560,margin:"0 auto",background:"radial-gradient(circle at 90% 0,rgba(255,122,26,.25),transparent 45%),radial-gradient(circle at 5% 100%,rgba(46,107,255,.25),transparent 50%)"}}>
-    <style>{`@keyframes s{to{transform:rotate(360deg)}}@keyframes b{50%{transform:scale(1.12)}}.o{transform-origin:200px 200px}input,button{font:inherit}`}</style>
+    <style>{`@keyframes s{to{transform:rotate(360deg)}}@keyframes b{50%{transform:scale(1.12)}}.o{transform-origin:200px 200px}input,button,textarea{font:inherit}`}</style>
     <div style={{display:"flex",alignItems:"center",padding:"14px 0"}}>
       <b style={{fontSize:22,letterSpacing:-1,background:"linear-gradient(90deg,#FF7A1A,#FFB067 35%,#3CC8FF)",WebkitBackgroundClip:"text",color:"transparent"}}>ULTRON</b>
       <span style={{flex:1}}/><button onClick={()=>setShow(!show)} style={btn}>⚙️</button>
@@ -69,12 +73,23 @@ export default function Home(){
       </svg>
     </div>
     <div style={{textAlign:"center",margin:"8px 0 14px",padding:"12px 18px",borderRadius:22,border:"1px solid rgba(255,255,255,.14)",background:"rgba(14,20,36,.72)",fontWeight:700,minHeight:48,whiteSpace:"pre-wrap"}}>{cap}</div>
-    {appr&&<div style={{background:"#F7F8FC",color:"#0E1424",border:"2px solid #FF7A1A",borderRadius:20,padding:16,marginBottom:14}}>
-      <b>Approval needed: add to calendar</b>
-      <div style={{margin:"8px 0"}}><b>{appr.args?.title}</b><br/>{fmt(appr.args?.start)} to {fmt(appr.args?.end)}</div>
-      <button style={{...btn,background:"#FF7A1A"}} onClick={()=>decide(true)}>Approve</button>
-      <button style={{...btn,marginLeft:8,border:"1.5px solid #DC2626",color:"#DC2626",background:"none"}} onClick={()=>decide(false)}>Cancel</button>
-    </div>}
+    {appr.map(a=><div key={a.id} style={{background:"#F7F8FC",color:"#0E1424",border:"2px solid #FF7A1A",borderRadius:20,padding:16,marginBottom:12}}>
+      {a.tool==="create_event"?<>
+        <b>Approval needed: add to calendar</b>
+        <div style={{margin:"8px 0"}}><b>{a.args?.title}</b><br/>{fmt(a.args?.start)} to {fmt(a.args?.end)}</div>
+      </>:<>
+        <b>Approval needed: public reply</b>
+        <div style={{margin:"8px 0",fontSize:14}}><b>{a.original?.author}:</b> {a.original?.text}</div>
+        <textarea value={a.args.text} onChange={e=>editText(a.id,e.target.value)} rows={3} style={{...inp,resize:"vertical"}}/>
+      </>}
+      <div style={{marginTop:8}}>
+        <button style={{...btn,background:"#FF7A1A"}} onClick={()=>decide(a,true)}>Approve</button>
+        <button style={{...btn,marginLeft:8,border:"1.5px solid #DC2626",color:"#DC2626",background:"none"}} onClick={()=>decide(a,false)}>Cancel</button>
+      </div>
+    </div>)}
+    <div style={{display:"flex",flexWrap:"wrap",gap:8,justifyContent:"center",marginBottom:12}}>
+      {chips.map(([l,q])=><button key={l} onClick={()=>ask(q)} style={{background:"rgba(14,20,36,.72)",color:"#fff",border:"1px solid rgba(255,255,255,.14)",borderRadius:20,padding:"7px 13px",cursor:"pointer"}}>{l}</button>)}
+    </div>
     <form onSubmit={e=>{e.preventDefault();ask(txt);setTxt("")}} style={{display:"flex",gap:8}}>
       <input value={txt} onChange={e=>setTxt(e.target.value)} placeholder="Ask Ultron…" style={{...inp,flex:1,background:"rgba(14,20,36,.72)",color:"#fff",border:"1px solid rgba(255,255,255,.14)"}}/>
       <button style={{...btn,background:"#FF7A1A"}}>Send</button>
