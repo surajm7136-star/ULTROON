@@ -5,9 +5,9 @@ const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{ti
 const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
 export default function Home(){
   const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
-  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]);
-  const hist=useRef([]),audio=useRef(null);
-  useEffect(()=>{setPass(localStorage.getItem("up")||"");try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}},[]);
+  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]),[wake,setWake]=useState(false);
+  const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef();
+  useEffect(()=>{setPass(localStorage.getItem("up")||"");setWake(localStorage.getItem("uw")==="1");try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}},[]);
   const saveMems=m=>{setMems(m);localStorage.setItem("um",JSON.stringify(m))};
   async function speak(t){
     if(muted){setState("idle");return}
@@ -45,13 +45,36 @@ export default function Home(){
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){setCap("Voice input needs Chrome. Type instead.");return}
     audio.current?.pause();const r=new SR();r.lang="en-IN";setState("listening");setCap("Listening…");
-    r.onresult=e=>ask(e.results[0][0].transcript);r.onerror=()=>{setState("idle");setCap("Mic blocked. Allow it in Chrome settings.")};r.start();
+    r.onresult=e=>askRef.current(e.results[0][0].transcript);r.onerror=()=>{setState("idle");setCap("Mic blocked. Allow it in Chrome settings.")};r.start();
   }
+  askRef.current=ask;listenRef.current=listen;
+  function toggleWake(){const v=!wake;setWake(v);localStorage.setItem("uw",v?"1":"0")}
+  useEffect(()=>{
+    if(!wake||state!=="idle")return;
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){setCap("Wake word needs Chrome.");return}
+    const r=new SR();r.lang="en-IN";r.continuous=true;r.interimResults=true;
+    let done=false;
+    r.onresult=e=>{
+      const last=e.results[e.results.length-1];
+      if(done||!last.isFinal)return;
+      const m=last[0].transcript.toLowerCase().match(/(hey|hi|hello|ok|okay)\s+(ultron|altron|ultran|oltron)\b(.*)$/);
+      if(!m)return;
+      done=true;r.onend=null;try{r.abort()}catch{}
+      const rest=m[3].replace(/^[\s,.!?]+/,"").trim();
+      if(rest.length>2)askRef.current(rest);else setTimeout(()=>listenRef.current(),250);
+    };
+    r.onend=()=>{if(!done)try{r.start()}catch{}};
+    r.onerror=ev=>{if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){done=true;setWake(false);localStorage.setItem("uw","0");setCap("Mic blocked. Allow it in Chrome settings.")}};
+    try{r.start()}catch{}
+    return()=>{done=true;r.onend=null;try{r.abort()}catch{}};
+  },[wake,state]);
   const sp={idle:40,listening:8,thinking:5,speaking:14}[state];
   return(<main style={{minHeight:"100vh",padding:"env(safe-area-inset-top) 16px 40px",maxWidth:560,margin:"0 auto",background:"radial-gradient(circle at 90% 0,rgba(255,122,26,.25),transparent 45%),radial-gradient(circle at 5% 100%,rgba(46,107,255,.25),transparent 50%)"}}>
     <style>{`@keyframes s{to{transform:rotate(360deg)}}@keyframes b{50%{transform:scale(1.12)}}.o{transform-origin:200px 200px}input,button,textarea{font:inherit}`}</style>
     <div style={{display:"flex",alignItems:"center",padding:"14px 0"}}>
       <b style={{fontSize:22,letterSpacing:-1,background:"linear-gradient(90deg,#FF7A1A,#FFB067 35%,#3CC8FF)",WebkitBackgroundClip:"text",color:"transparent"}}>ULTRON</b>
+      {wake&&<span style={{marginLeft:10,fontSize:12,color:"#9FB0D6"}}>👂 Say "Hey Ultron"</span>}
       <span style={{flex:1}}/><button onClick={()=>setShow(!show)} style={btn}>⚙️</button>
     </div>
     {show&&<div style={{background:"#F7F8FC",color:"#0E1424",borderRadius:20,padding:16,marginBottom:12}}>
@@ -60,6 +83,7 @@ export default function Home(){
       <input value={mi} onChange={e=>setMi(e.target.value)} placeholder="e.g. My channel is Beyond The Unknown" style={inp}/>
       <button style={{...btn,background:"#FF7A1A",marginTop:8}} onClick={()=>{if(mi.trim()){saveMems([...mems,mi.trim()]);setMi("")}}}>Add memory</button>
       <button style={{...btn,marginTop:8,marginLeft:8}} onClick={()=>setMuted(!muted)}>{muted?"🔇 Voice off":"🔊 Voice on"}</button>
+      <button style={{...btn,marginTop:8,marginLeft:8,background:wake?"#FF7A1A":"#fff"}} onClick={toggleWake}>{wake?"👂 Wake word on":"👂 Wake word off"}</button>
     </div>}
     <div style={{display:"flex",justifyContent:"center"}}>
       <svg onClick={listen} viewBox="0 0 400 400" width="300" style={{maxWidth:"72vw",cursor:"pointer",filter:"drop-shadow(0 0 30px rgba(255,122,26,.4))"}}>
