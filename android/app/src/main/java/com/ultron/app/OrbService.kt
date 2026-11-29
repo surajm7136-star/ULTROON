@@ -1,8 +1,5 @@
 package com.ultron.app
 
-import android.animation.ArgbEvaluator
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
@@ -14,7 +11,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -58,7 +54,7 @@ class OrbService : Service() {
         const val EXTRA_STATE = "state"
         private const val CHANNEL_ID = "ultron_orb"
         private const val NOTIFICATION_ID = 42
-        private const val ORB_DP = 64
+        private const val ORB_DP = 96
         private const val PANEL_DP = 260
 
         fun start(ctx: Context) {
@@ -87,12 +83,11 @@ class OrbService : Service() {
     private lateinit var windowManager: WindowManager
     private var overlayParams: WindowManager.LayoutParams? = null
     private var root: LinearLayout? = null
-    private var orb: TextView? = null
+    private var orb: OrbView? = null
     private var panel: LinearLayout? = null
     private var statusText: TextView? = null
     private var expanded = false
     private var state = OrbState.IDLE
-    private var pulse: ObjectAnimator? = null
     private var revert: Runnable? = null
     private val main = Handler(Looper.getMainLooper())
     private val dragSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
@@ -196,16 +191,7 @@ class OrbService : Service() {
         }
         overlayParams = params
 
-        val orbView = TextView(this).apply {
-            text = "U"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(OrbState.IDLE.color)
-            }
+        val orbView = OrbView(this).apply {
             setOnTouchListener(DragListener())
         }
 
@@ -381,68 +367,21 @@ class OrbService : Service() {
 
         revert?.let { main.removeCallbacks(it) }
         revert = null
-        pulse?.cancel()
-        pulse = null
-        view.animate().cancel()
-        view.scaleX = 1f
-        view.scaleY = 1f
 
-        val bg = view.background as GradientDrawable
-        val from = bg.color?.defaultColor ?: next.color
-        ValueAnimator.ofObject(ArgbEvaluator(), from, next.color).apply {
-            duration = 300L
-            addUpdateListener { bg.setColor(it.animatedValue as Int) }
-            start()
-        }
-
-        view.text = when (next) {
-            OrbState.LOCKED -> "🔒"
-            OrbState.APPROVED -> "✓"
-            OrbState.REJECTED -> "✕"
-            else -> "U"
-        }
+        // The orb view draws its own motion for each state (spin, pulse, flash, shake).
+        view.setState(next, OrbPrefs.orbAnimations(this))
 
         when (next) {
-            OrbState.LISTENING, OrbState.PROCESSING -> {
-                pulse = ObjectAnimator.ofPropertyValuesHolder(
-                    view,
-                    PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.12f),
-                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.12f)
-                ).apply {
-                    duration = if (next == OrbState.LISTENING) 600L else 900L
-                    repeatCount = ObjectAnimator.INFINITE
-                    repeatMode = ObjectAnimator.REVERSE
-                    start()
-                }
-            }
             OrbState.APPROVED, OrbState.REJECTED -> {
-                view.animate().scaleX(1.25f).scaleY(1.25f).setDuration(150L).withEndAction {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(200L).start()
-                }.start()
                 val back = Runnable {
                     setOrbState(if (OrbPrefs.isRegistered(this)) OrbState.IDLE else OrbState.LOCKED)
                 }
                 revert = back
                 main.postDelayed(back, 2000L)
             }
-            else -> if (next == OrbState.IDLE && OrbPrefs.orbAnimations(this)) startBreathing(view)
+            else -> Unit
         }
         refreshStatus()
-    }
-
-    /** Slow breathing scale while the orb is idle, so it looks alive without drawing attention. */
-    private fun startBreathing(view: View) {
-        pulse = ObjectAnimator.ofPropertyValuesHolder(
-            view,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.06f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.06f)
-        ).apply {
-            duration = 2200L
-            repeatCount = ObjectAnimator.INFINITE
-            repeatMode = ObjectAnimator.REVERSE
-            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-            start()
-        }
     }
 
     private fun refreshStatus() {
@@ -459,7 +398,6 @@ class OrbService : Service() {
 
     override fun onDestroy() {
         approvalWatcher.stop()
-        pulse?.cancel()
         revert?.let { main.removeCallbacks(it) }
         root?.let { runCatching { windowManager.removeView(it) } }
         root = null
