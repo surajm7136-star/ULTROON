@@ -2,6 +2,7 @@ import {getGoogleContext} from "../../../lib/google";
 import {listComments} from "../../../lib/gcal";
 import {db} from "../../../lib/db";
 import {ACTIONS,SETTINGS,cleanDeviceAction} from "../../../lib/device";
+import {createPendingApproval} from "../../../lib/approvals";
 async function gem(system,text){
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent`,{method:"POST",headers:{"x-goog-api-key":process.env.GEMINI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text}]}]})});
   const d=await r.json();
@@ -55,8 +56,20 @@ export async function POST(req){
   const approvals=[];
   for(const p of parts){
     const f=p.functionCall;if(!f)continue;
-    if(f.name==="create_event")approvals.push({tool:"create_event",args:f.args});
-    if(f.name==="reply_to_comment"){const c=comments.find(x=>x.id===f.args?.commentId);if(c&&f.args?.text)approvals.push({tool:"reply_comment",args:{commentId:c.id,text:String(f.args.text)},original:{author:c.author,text:c.text}})}
+    if(f.name==="create_event"){
+      const label=`Add to calendar: "${String(f.args?.title||"").slice(0,120)}" starting ${String(f.args?.start||"").slice(0,40)}`;
+      const approvalId=await createPendingApproval({tool:"create_event",args:f.args,label,source:"chat"});
+      approvals.push({tool:"create_event",args:f.args,approvalId});
+    }
+    if(f.name==="reply_to_comment"){
+      const c=comments.find(x=>x.id===f.args?.commentId);
+      if(c&&f.args?.text){
+        const args={commentId:c.id,text:String(f.args.text)};
+        const label=`Reply to ${String(c.author).slice(0,60)}: "${args.text.slice(0,200)}"`;
+        const approvalId=await createPendingApproval({tool:"reply_comment",args,label,source:"chat"});
+        approvals.push({tool:"reply_comment",args,original:{author:c.author,text:c.text},approvalId});
+      }
+    }
     if(f.name==="device_action"){const c=cleanDeviceAction(f.args);if(c)approvals.push({tool:"device_action",args:c,label:c.label})}
   }
   if(approvals.length)return Response.json({reply:text||`I have ${approvals.length} action${approvals.length>1?"s":""} ready for your approval.`,approvals:approvals.slice(0,5)});

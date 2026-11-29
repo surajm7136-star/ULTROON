@@ -33,14 +33,18 @@ export default function Home(){
   }
   async function decide(a,yes){
     const rest=appr.filter(x=>x.id!==a.id);setAppr(rest);
-    if(!yes){setCap("Cancelled. Nothing was done.");return}
+    if(!yes){
+      setCap("Cancelled. Nothing was done.");
+      if(a.approvalId)fetch("/api/approve",{method:"POST",body:JSON.stringify({approvalId:a.approvalId,decision:"reject",passcode:pass})}).catch(()=>{});
+      return;
+    }
     if(a.tool==="device_action"){
       runDevice(a.args).then(m=>setCap(m)).catch(e=>{setCap("Error: "+e.message);setAppr(p=>[...p,a])});
       return;
     }
     setState("thinking");
     try{
-      const r=await fetch("/api/approve",{method:"POST",body:JSON.stringify({tool:a.tool,args:a.args,passcode:pass})});
+      const r=await fetch("/api/approve",{method:"POST",body:JSON.stringify({tool:a.tool,args:a.args,approvalId:a.approvalId,passcode:pass})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
       setCap(d.message);if(!rest.length)speak(d.message);else setState("idle");
     }catch(e){setCap("Error: "+e.message);setState("idle");setAppr(p=>[...p,a])}

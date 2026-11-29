@@ -96,6 +96,7 @@ class OrbService : Service() {
     private var revert: Runnable? = null
     private val main = Handler(Looper.getMainLooper())
     private val dragSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+    private val approvalWatcher by lazy { ApprovalWatcher(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -241,6 +242,7 @@ class OrbService : Service() {
         orb = orbView
         panel = popupPanel
         windowManager.addView(container, params)
+        approvalWatcher.start()
         applySide()
         setOrbState(if (OrbPrefs.isRegistered(this)) OrbState.IDLE else OrbState.LOCKED)
     }
@@ -437,6 +439,7 @@ class OrbService : Service() {
     }
 
     override fun onDestroy() {
+        approvalWatcher.stop()
         pulse?.cancel()
         revert?.let { main.removeCallbacks(it) }
         root?.let { runCatching { windowManager.removeView(it) } }

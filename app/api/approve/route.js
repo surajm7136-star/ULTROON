@@ -1,12 +1,21 @@
-import {createCalendarEvent,postCommentReply} from "../../../lib/gcal";
+import {runApproval,claimApproval,releaseApproval} from "../../../lib/approvals";
 export async function POST(req){
-  const {tool,args,passcode}=await req.json();
+  const {tool,args,passcode,approvalId,decision="approve"}=await req.json();
   if(!process.env.APP_PASSCODE||passcode!==process.env.APP_PASSCODE)return Response.json({error:"Wrong passcode"},{status:401});
   try{
-    let message;
-    if(tool==="create_event")message=await createCalendarEvent(args);
-    else if(tool==="reply_comment")message=await postCommentReply(args);
-    else return Response.json({error:"Unknown action"},{status:400});
+    if(approvalId){
+      // Chat-created approval: claim it first so the phone and the web cannot both run it.
+      await claimApproval(approvalId,decision,"web");
+      if(decision==="reject")return Response.json({ok:true,message:"Rejected. Nothing was done."});
+      try{
+        const message=await runApproval(tool,args);
+        return Response.json({ok:true,message});
+      }catch(e){
+        await releaseApproval(approvalId,e.message,"web");
+        throw e;
+      }
+    }
+    const message=await runApproval(tool,args);
     return Response.json({ok:true,message});
-  }catch(e){return Response.json({error:e.message},{status:500})}
+  }catch(e){return Response.json({error:e.message},{status:e.status||500})}
 }
