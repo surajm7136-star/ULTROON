@@ -22,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,8 +43,8 @@ class MainActivity : AppCompatActivity() {
 
     private val bg = 0xFF060912.toInt()
 
-    private val requestMic =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* voice input is optional */ }
+    private val requestMedia =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { /* web features degrade without them */ }
 
     private lateinit var content: FrameLayout
     private lateinit var nativePanel: ScrollView
@@ -68,11 +69,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::web.isInitialized) web.onResume()
         if (!unlocked) requireUnlock()
     }
 
     override fun onStop() {
         super.onStop()
+        if (::web.isInitialized) web.onPause()
         unlocked = false
         showLock("Locked. Unlock to continue.")
     }
@@ -119,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         content.visibility = View.VISIBLE
         refreshStatus()
         ensureOrbRunning()
+        showWeb(true)
     }
 
     private fun ensureOrbRunning() {
@@ -220,13 +224,37 @@ class MainActivity : AppCompatActivity() {
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         setBackgroundColor(bg)
-        webViewClient = WebViewClient()
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                val scheme = url.scheme.orEmpty()
+                if (scheme == "http" || scheme == "https") {
+                    // Stay inside Ultron's own site. Other sites open in the browser.
+                    if (url.host == Uri.parse(UltronApi.server).host) return false
+                    startActivity(Intent(Intent.ACTION_VIEW, url))
+                    return true
+                }
+                // intent:, tel:, sms: and similar links open the matching phone app.
+                return try {
+                    startActivity(Intent.parseUri(url.toString(), Intent.URI_INTENT_SCHEME))
+                    true
+                } catch (e: Exception) {
+                    true
+                }
+            }
+        }
         webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
-                val wantsMic = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                val micOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED
-                if (wantsMic && micOk) request.grant(request.resources) else request.deny()
+                // Grant only the camera/microphone the app already has permission for.
+                val grantable = request.resources.filter { res ->
+                    val perm = when (res) {
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> android.Manifest.permission.RECORD_AUDIO
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> android.Manifest.permission.CAMERA
+                        else -> null
+                    }
+                    perm != null && checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+                }
+                if (grantable.isEmpty()) request.deny() else request.grant(grantable.toTypedArray())
             }
         }
     }
@@ -234,9 +262,9 @@ class MainActivity : AppCompatActivity() {
     private fun showWeb(on: Boolean) {
         showingWeb = on
         if (on) {
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestMic.launch(android.Manifest.permission.RECORD_AUDIO)
-            }
+            val missing = arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+                .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isNotEmpty()) requestMedia.launch(missing.toTypedArray())
             if (web.url == null) web.loadUrl(UltronApi.server)
         }
         web.visibility = if (on) View.VISIBLE else View.GONE
