@@ -28,6 +28,8 @@ import android.webkit.WebViewClient
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricPrompt
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.security.Signature
 import java.util.concurrent.Executors
 
@@ -158,6 +160,9 @@ class MainActivity : AppCompatActivity() {
             button("Review pending approvals") { reviewApprovals() },
             approvalList,
             label("Floating orb", 18f, bold = true),
+            button("Connect Google (opens browser)") {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UltronApi.server + "/api/google/login")))
+            },
             button("Start floating orb") { startOrb() },
             button("Hide floating orb") {
                 OrbPrefs.setOrbEnabled(this, false)
@@ -224,13 +229,21 @@ class MainActivity : AppCompatActivity() {
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         setBackgroundColor(bg)
+        // Voice input: the page's speech API is backed by Android's recognizer. Exposed only to Ultron's own site.
+        addJavascriptInterface(SpeechBridge(this@MainActivity, this), "UltronSpeech")
+        val server = Uri.parse(UltronApi.server)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(this, SpeechBridge.POLYFILL, setOf("${server.scheme}://${server.host}"))
+        }
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 val scheme = url.scheme.orEmpty()
                 if (scheme == "http" || scheme == "https") {
                     // Stay inside Ultron's own site. Other sites open in the browser.
-                    if (url.host == Uri.parse(UltronApi.server).host) return false
+                    // Google sign-in must run in the browser (Google blocks sign-in inside WebViews).
+                    val googleLogin = url.path.orEmpty().startsWith("/api/google/login")
+                    if (url.host == Uri.parse(UltronApi.server).host && !googleLogin) return false
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                     return true
                 }

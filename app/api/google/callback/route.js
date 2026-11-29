@@ -1,5 +1,6 @@
 import {NextResponse} from "next/server";
 import {createCipheriv,randomBytes,createHash} from "crypto";
+import {db} from "../../../../lib/db";
 export async function GET(req){
   const u=new URL(req.url),o=u.origin,code=u.searchParams.get("code"),state=u.searchParams.get("state");
   if(!code||!state||state!==req.cookies.get("gs")?.value)return new Response("Sign-in failed. Start again at /api/google/login",{status:400});
@@ -11,6 +12,8 @@ export async function GET(req){
   if(!t.refresh_token)return new Response("No refresh token. Remove Ultron at myaccount.google.com/permissions, then sign in again.",{status:400});
   const key=createHash("sha256").update(process.env.AUTH_SECRET).digest(),iv=randomBytes(12),c=createCipheriv("aes-256-gcm",key,iv);
   const enc=Buffer.concat([iv,c.update(t.refresh_token,"utf8"),c.final(),c.getAuthTag()]).toString("base64url");
+  // Keep the encrypted token on the server too, so the Android app (which can't share the browser's cookies) can use it.
+  await db().collection("config").doc("google").set({refreshToken:enc,email:me.email,updatedAt:new Date()});
   const r=NextResponse.redirect(o+"/");
   r.cookies.set("gt",enc,{httpOnly:true,secure:true,sameSite:"lax",maxAge:15552000,path:"/"});
   r.cookies.delete("gs");
