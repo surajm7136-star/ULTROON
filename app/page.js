@@ -1,5 +1,6 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
+import {runDevice} from "../lib/device";
 const ticks=[...Array(72)].map((_,i)=>i);
 const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
 const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
@@ -32,7 +33,11 @@ export default function Home(){
   }
   async function decide(a,yes){
     const rest=appr.filter(x=>x.id!==a.id);setAppr(rest);
-    if(!yes){setCap("Cancelled. Nothing was sent.");return}
+    if(!yes){setCap("Cancelled. Nothing was done.");return}
+    if(a.tool==="device_action"){
+      runDevice(a.args).then(m=>setCap(m)).catch(e=>{setCap("Error: "+e.message);setAppr(p=>[...p,a])});
+      return;
+    }
     setState("thinking");
     try{
       const r=await fetch("/api/approve",{method:"POST",body:JSON.stringify({tool:a.tool,args:a.args,passcode:pass})});
@@ -101,7 +106,7 @@ export default function Home(){
       {a.tool==="create_event"?<>
         <b>Approval needed: add to calendar</b>
         <div style={{margin:"8px 0"}}><b>{a.args?.title}</b><br/>{fmt(a.args?.start)} to {fmt(a.args?.end)}</div>
-      </>:a.tool==="phone_action"?<>
+      </>:a.tool==="device_action"?<>
         <b>Approval needed: phone action</b>
         <div style={{margin:"8px 0"}}><b>{a.label}</b></div>
       </>:<>
