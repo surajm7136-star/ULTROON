@@ -20,6 +20,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricPrompt
@@ -38,7 +42,13 @@ class MainActivity : AppCompatActivity() {
 
     private val bg = 0xFF060912.toInt()
 
-    private lateinit var content: ScrollView
+    private val requestMic =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* voice input is optional */ }
+
+    private lateinit var content: FrameLayout
+    private lateinit var nativePanel: ScrollView
+    private lateinit var web: WebView
+    private var showingWeb = false
     private lateinit var lockPanel: LinearLayout
     private lateinit var lockMessage: TextView
     private lateinit var status: TextView
@@ -135,6 +145,7 @@ class MainActivity : AppCompatActivity() {
 
         val body = column(
             label("ULTRON", 26f, bold = true),
+            button("Open Ultron") { showWeb(true) },
             status,
             label("Trusted device", 18f, bold = true),
             passcode,
@@ -152,8 +163,12 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UltronApi.server)))
             }
         )
-        content = ScrollView(this).apply {
-            addView(body)
+        nativePanel = ScrollView(this).apply { addView(body) }
+        web = buildWeb()
+        web.visibility = View.GONE
+        content = FrameLayout(this).apply {
+            addView(nativePanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             visibility = View.GONE
         }
 
@@ -196,6 +211,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun weighted() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+    // ---- Ultron web UI (chat, voice, calendar, comments), loaded from your server ----
+
+    @Suppress("SetJavaScriptEnabled")
+    private fun buildWeb(): WebView = WebView(this).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        setBackgroundColor(bg)
+        webViewClient = WebViewClient()
+        webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val wantsMic = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                val micOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (wantsMic && micOk) request.grant(request.resources) else request.deny()
+            }
+        }
+    }
+
+    private fun showWeb(on: Boolean) {
+        showingWeb = on
+        if (on) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestMic.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+            if (web.url == null) web.loadUrl(UltronApi.server)
+        }
+        web.visibility = if (on) View.VISIBLE else View.GONE
+        nativePanel.visibility = if (on) View.GONE else View.VISIBLE
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (showingWeb) showWeb(false) else super.onBackPressed()
+    }
 
     // ---- registration ----
 
