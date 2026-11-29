@@ -325,7 +325,11 @@ class OrbService : Service() {
         val lp = overlayParams ?: return
         val view = root ?: return
         val width = view.width.takeIf { it > 0 } ?: dp(ORB_DP)
-        val target = if (isOnRight(lp.x, width)) screenWidth() - width else 0
+        val target = when {
+            !OrbPrefs.snapEdges(this) -> lp.x
+            isOnRight(lp.x, width) -> screenWidth() - width
+            else -> 0
+        }
         ValueAnimator.ofInt(lp.x, target).apply {
             duration = 180L
             interpolator = DecelerateInterpolator()
@@ -421,9 +425,24 @@ class OrbService : Service() {
                 revert = back
                 main.postDelayed(back, 2000L)
             }
-            else -> Unit
+            else -> if (next == OrbState.IDLE && OrbPrefs.orbAnimations(this)) startBreathing(view)
         }
         refreshStatus()
+    }
+
+    /** Slow breathing scale while the orb is idle, so it looks alive without drawing attention. */
+    private fun startBreathing(view: View) {
+        pulse = ObjectAnimator.ofPropertyValuesHolder(
+            view,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.06f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.06f)
+        ).apply {
+            duration = 2200L
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            start()
+        }
     }
 
     private fun refreshStatus() {

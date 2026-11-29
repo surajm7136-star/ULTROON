@@ -86,6 +86,7 @@ class ApprovalWatcher(private val ctx: Context) {
         }
         if (obj.optString("event") != "message") return
         if (obj.optString("message") != PING) return
+        if (!OrbPrefs.approvalAlerts(ctx)) return
         showNotification()
     }
 

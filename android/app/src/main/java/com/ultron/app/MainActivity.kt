@@ -20,6 +20,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ImageView
+import android.graphics.drawable.GradientDrawable
+import androidx.appcompat.widget.SwitchCompat
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -44,6 +47,8 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* the orb works without it */ }
 
     private val bg = 0xFF060912.toInt()
+    private val MUTED = 0xFF8A94A6.toInt()
+    private lateinit var orbSwitch: SwitchCompat
 
     private val requestMedia =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { /* web features degrade without them */ }
@@ -72,6 +77,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::web.isInitialized) web.onResume()
+        if (::orbSwitch.isInitialized) syncOrbSwitch()
         if (!unlocked) requireUnlock()
     }
 
@@ -149,29 +155,7 @@ class MainActivity : AppCompatActivity() {
         }
         approvalList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        val body = column(
-            label("ULTRON", 26f, bold = true),
-            button("Open Ultron") { showWeb(true) },
-            status,
-            label("Trusted device", 18f, bold = true),
-            passcode,
-            button("Register this device") { register() },
-            label("Approvals", 18f, bold = true),
-            button("Review pending approvals") { reviewApprovals() },
-            approvalList,
-            label("Floating orb", 18f, bold = true),
-            button("Connect Google (opens browser)") {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UltronApi.server + "/api/google/login")))
-            },
-            button("Start floating orb") { startOrb() },
-            button("Hide floating orb") {
-                OrbPrefs.setOrbEnabled(this, false)
-                OrbService.stop(this)
-            },
-            button("Open web chat") {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UltronApi.server)))
-            }
-        )
+        val body = buildSettings()
         nativePanel = ScrollView(this).apply { addView(body) }
         web = buildWeb()
         web.visibility = View.GONE
@@ -220,6 +204,126 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun weighted() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+    // ---- settings screen ----
+
+    private fun buildSettings(): LinearLayout {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(28), dp(18), dp(28))
+        }
+        fun add(v: View) = body.addView(
+            v,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = dp(14) }
+        )
+
+        add(header())
+        add(card(status))
+        add(card(section("Chat"), primaryButton("Open Ultron chat") { showWeb(true) }))
+        add(card(section("Floating orb"), orbRow()))
+        add(
+            card(
+                section("Google account"),
+                hint("Connect Calendar and YouTube. Sign-in opens in your browser."),
+                primaryButton("Connect Google") { openGoogleLogin() }
+            )
+        )
+        add(
+            card(
+                section("Security"),
+                hint("Register this phone with your passcode. Each approval then needs your fingerprint or face."),
+                passcode,
+                primaryButton("Register this device") { register() }
+            )
+        )
+        add(card(section("Approvals"), primaryButton("Review pending approvals") { reviewApprovals() }, approvalList))
+        add(hint("Ultron 1.0").apply { gravity = Gravity.CENTER })
+        return body
+    }
+
+    private fun header() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(
+            ImageView(this@MainActivity).apply { setImageResource(R.drawable.ultron_logo) },
+            LinearLayout.LayoutParams(dp(64), dp(64))
+        )
+        addView(
+            LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                addView(label("Ultron", 26f, bold = true))
+                addView(hint("Your personal AI assistant"))
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+    }
+
+    private fun card(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(0xFF111827.toInt())
+        }
+        setPadding(dp(16), dp(14), dp(16), dp(16))
+        views.forEach { v ->
+            addView(
+                v,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(10) }
+            )
+        }
+    }
+
+    private fun section(title: String) = label(title.uppercase(), 12f, bold = true).apply { setTextColor(MUTED) }
+
+    private fun hint(text: String) = label(text, 13f).apply { setTextColor(MUTED) }
+
+    private fun primaryButton(text: String, onClick: () -> Unit) = button(text, onClick).apply {
+        background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(0xFF4F8CFF.toInt())
+        }
+        setTextColor(Color.WHITE)
+    }
+
+    private fun orbRow() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(
+            LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label("Show floating orb", 16f, bold = true))
+                addView(hint("A draggable assistant over other apps"))
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        orbSwitch = SwitchCompat(this@MainActivity).apply {
+            isChecked = OrbPrefs.isOrbEnabled(this@MainActivity) && Settings.canDrawOverlays(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> setOrb(on) }
+        }
+        addView(orbSwitch)
+    }
+
+    private fun setOrb(on: Boolean) {
+        if (on) {
+            startOrb()
+        } else {
+            OrbPrefs.setOrbEnabled(this, false)
+            OrbService.stop(this)
+        }
+    }
+
+    /** Keeps the orb switch in step with the real state, e.g. after the overlay permission is granted. */
+    private fun syncOrbSwitch() {
+        val on = OrbPrefs.isOrbEnabled(this) && Settings.canDrawOverlays(this)
+        if (orbSwitch.isChecked != on) orbSwitch.isChecked = on
+    }
+
+    private fun openGoogleLogin() {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UltronApi.server + "/api/google/login")))
+    }
 
     // ---- Ultron web UI (chat, voice, calendar, comments), loaded from your server ----
 
@@ -272,21 +376,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showWeb(on: Boolean) {
-        showingWeb = on
-        if (on) {
+    /** Tabs: 0 = Chat (web UI), 1 = Approvals, 2 = Settings. */
+    private fun showTab(index: Int) {
+        currentTab = index
+        showingWeb = index == 0
+        if (index == 0) {
             val missing = arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
                 .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isNotEmpty()) requestMedia.launch(missing.toTypedArray())
             if (web.url == null) web.loadUrl(UltronApi.server)
         }
-        web.visibility = if (on) View.VISIBLE else View.GONE
-        nativePanel.visibility = if (on) View.GONE else View.VISIBLE
+        web.visibility = if (index == 0) View.VISIBLE else View.GONE
+        nativePanel.visibility = if (index == 1) View.VISIBLE else View.GONE
+        settingsPanel.visibility = if (index == 2) View.VISIBLE else View.GONE
+        // The status line lives in whichever panel is showing.
+        (status.parent as? ViewGroup)?.removeView(status)
+        (if (index == 2) statusSlotSettings else statusSlotApprovals).addView(status, 0)
+        navItems.forEachIndexed { i, tab -> tab.setTextColor(if (i == index) Ui.ACCENT else Ui.TEXT_DIM) }
     }
+
+    private fun showWeb(on: Boolean) = showTab(if (on) 0 else 1)
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (showingWeb) showWeb(false) else super.onBackPressed()
+        if (currentTab != 1) showTab(1) else super.onBackPressed()
     }
 
     // ---- registration ----

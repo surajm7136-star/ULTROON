@@ -40,6 +40,22 @@ object OrbPrefs {
         prefs(c).edit().putInt("orb_x", x).putInt("orb_y", y).apply()
     }
 
+    // ---- user settings ----
+
+    /** Orb snaps to the nearest screen edge after a drag. Default on. */
+    fun snapEdges(c: Context) = prefs(c).getBoolean("snap_edges", true)
+    fun setSnapEdges(c: Context, v: Boolean) { prefs(c).edit().putBoolean("snap_edges", v).apply() }
+
+    /** Background notification when an approval is waiting. Default on. */
+    fun approvalAlerts(c: Context) = prefs(c).getBoolean("approval_alerts", true)
+    fun setApprovalAlerts(c: Context, v: Boolean) { prefs(c).edit().putBoolean("approval_alerts", v).apply() }
+
+    /** Breathing and pulse animation on the orb. Default on. */
+    fun orbAnimations(c: Context) = prefs(c).getBoolean("orb_animations", true)
+    fun setOrbAnimations(c: Context, v: Boolean) { prefs(c).edit().putBoolean("orb_animations", v).apply() }
+
+    fun resetOrbPosition(c: Context) { setPosition(c, 0, 200) }
+
     fun pendingCount(c: Context) = prefs(c).getInt("pending_count", 0)
 
     fun setPendingCount(c: Context, count: Int) {
