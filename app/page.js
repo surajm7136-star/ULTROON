@@ -101,6 +101,9 @@ export default function Home(){
       {a.tool==="create_event"?<>
         <b>Approval needed: add to calendar</b>
         <div style={{margin:"8px 0"}}><b>{a.args?.title}</b><br/>{fmt(a.args?.start)} to {fmt(a.args?.end)}</div>
+      </>:a.tool==="phone_action"?<>
+        <b>Approval needed: phone action</b>
+        <div style={{margin:"8px 0"}}><b>{a.label}</b></div>
       </>:<>
         <b>Approval needed: public reply</b>
         <div style={{margin:"8px 0",fontSize:14}}><b>{a.original?.author}:</b> {a.original?.text}</div>
