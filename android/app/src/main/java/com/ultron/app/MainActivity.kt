@@ -335,6 +335,7 @@ class MainActivity : AppCompatActivity() {
         setBackgroundColor(bg)
         // Voice input: the page's speech API is backed by Android's recognizer. Exposed only to Ultron's own site.
         addJavascriptInterface(SpeechBridge(this@MainActivity, this), "UltronSpeech")
+        addJavascriptInterface(NativeSettings(this@MainActivity), "UltronNative")
         val server = Uri.parse(UltronApi.server)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(this, SpeechBridge.POLYFILL, setOf("${server.scheme}://${server.host}"))
@@ -558,6 +559,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---- orb ----
+
+    /** Called from the web Settings screen (through `UltronNative`). Runs on the UI thread. */
+    fun setOrbFromWeb(on: Boolean) = runOnUiThread {
+        setOrb(on)
+        if (::orbSwitch.isInitialized) syncOrbSwitch()
+    }
+
+    /** Called from the web Settings screen. Google blocks sign-in inside the app, so this opens the browser. */
+    fun openGoogleFromWeb() = runOnUiThread { openGoogleLogin() }
 
     private fun startOrb() {
         if (!Settings.canDrawOverlays(this)) {

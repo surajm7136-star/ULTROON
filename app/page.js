@@ -4,30 +4,95 @@ import {runDevice} from "../lib/device";
 const ticks=[...Array(72)].map((_,i)=>i);
 const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
 const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
+const CATS=[["General","#3CC8FF"],["Channel","#FF7A1A"],["Calendar","#FFB067"],["Device","#9B7BFF"],["Memory","#2ECC71"]];
+const catColor=c=>(CATS.find(x=>x[0]===c)||CATS[0])[1];
+/** Sorts a command into a category by its words. Used for the history grouping only. */
+function categorize(q){
+  const s=q.toLowerCase();
+  if(/remember|memory|my channel is|save that/.test(s))return "Memory";
+  if(/youtube|channel|video|views?|subscriber|comment|analytic|reply/.test(s))return "Channel";
+  if(/calendar|schedule|event|meeting|agenda|briefing|today|tomorrow|remind/.test(s))return "Calendar";
+  if(/flashlight|ring|volume|do not disturb|dnd|alarm|timer|dial|call|text|whatsapp|maps|open|vibrate/.test(s))return "Device";
+  return "General";
+}
+const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":new Date(t).toLocaleDateString("en-IN",{day:"numeric",month:"short"})};
+function Toggle({on,onChange,label}){
+  return <button type="button" role="switch" aria-checked={!!on} aria-label={label} onClick={()=>onChange(!on)} className={"ul-toggle"+(on?" on":"")}><span/></button>;
+}
+function Row({title,hint,children}){
+  return <div className="ul-row"><div style={{minWidth:0,flex:"1 1 200px"}}><b>{title}</b>{hint&&<span className="ul-hint">{hint}</span>}</div><div className="ul-row-x">{children}</div></div>;
+}
+function Card({title,action,children}){
+  return <section className="ul-card ul-fade">{(title||action)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}</div>}{children}</section>;
+}
+
 export default function Home(){
   const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
-  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]),[wake,setWake]=useState(false);
-  const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef(),lastReply=useRef("");
+  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]),[wake,setWake]=useState(false);
+  const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
+  const [name,setName]=useState(""),[nameIn,setNameIn]=useState("");
+  const [dash,setDash]=useState({loading:false,google:null,channel:"",videos:[],events:[],error:""});
+  const [stores,setStores]=useState({loading:false,status:"",list:[],error:""});
   const [inApp,setInApp]=useState(false),[voice,setVoice]=useState({enrolled:false,name:"",samples:0}),[spk,setSpk]=useState(null),[vn,setVn]=useState(""),[vmsg,setVmsg]=useState("");
-  useEffect(()=>{setPass(localStorage.getItem("up")||"");setWake(localStorage.getItem("uw")==="1");try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}},[]);
-  // Voice ID: the app reports the saved profile and each recognised speaker through this handler.
-  useEffect(()=>{
-    setInApp(!!window.UltronSpeech);
-    const refresh=()=>{try{const s=JSON.parse(window.UltronSpeech?.voiceStatus?.()||"{}");setVoice({enrolled:!!s.enrolled,name:s.name||"",samples:s.samples||0})}catch{}};
-    refresh();
-    window.__ultronVoice=(type,json)=>{
-      let d={};try{d=JSON.parse(json)}catch{}
-      if(type==="speaker")setSpk(d);
-      else if(type==="enroll"){
-        const why={"not-allowed":"Allow the microphone first.","mic-busy":"Microphone is busy. Try again in a moment.","too-quiet":"Too quiet. Speak clearly for about 4 seconds."};
-        setVmsg(d.ok?`Sample ${d.count} saved. ${d.count<3?"Record at least one more, then save.":"You can save your voice now."}`:(why[d.reason]||"Sample failed. Try again."));
-        refresh();
-      } else if(type==="saved"){setVmsg(d.ok?`Voice saved for ${d.name}.`:"Record at least 2 samples first.");refresh()}
-      else if(type==="forgotten"){setVmsg("Voice profile deleted.");setSpk(null);refresh()}
-    };
-    return()=>{delete window.__ultronVoice};
-  },[]);
-  const saveMems=m=>{setMems(m);localStorage.setItem("um",JSON.stringify(m))};
+  const [nat,setNat]=useState(null);
+  const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef(),lastReply=useRef("");
+
+  // ---- storage (browser convenience; every access is guarded) ----
+  const saveMems=m=>{setMems(m);try{localStorage.setItem("um",JSON.stringify(m))}catch{}};
+  function addHistory(q,reply,approvals){
+    const e={id:Date.now(),q,reply,cat:categorize(q),t:Date.now(),approvals};
+    setHistory(h=>{const n=[e,...h].slice(0,200);try{localStorage.setItem("uh",JSON.stringify(n))}catch{}return n});
+  }
+  function clearHistory(){setHistory([]);hist.current=[];lastReply.current="";try{localStorage.removeItem("uh")}catch{}}
+  function exportHistory(){
+    const b=new Blob([JSON.stringify(history,null,2)],{type:"application/json"});
+    const u=URL.createObjectURL(b);const a=document.createElement("a");a.href=u;a.download="ultron-history.json";a.click();
+    setTimeout(()=>URL.revokeObjectURL(u),1000);
+  }
+  function saveName(){const n=nameIn.trim();if(!n)return;try{localStorage.setItem("uname",n)}catch{}setName(n);setNameIn("")}
+  function toggleWake(){const v=!wake;setWake(v);try{localStorage.setItem("uw",v?"1":"0")}catch{}}
+  function lock(){
+    setPass("");setMenu("");try{localStorage.removeItem("up")}catch{}
+    setDash({loading:false,google:null,channel:"",videos:[],events:[],error:"Locked. Enter your passcode in Settings."});
+  }
+
+  // ---- app bridges (only present inside the Ultron Android app) ----
+  function refreshVoice(){try{const s=JSON.parse(window.UltronSpeech?.voiceStatus?.()||"{}");setVoice({enrolled:!!s.enrolled,name:s.name||"",samples:s.samples||0})}catch{}}
+  function refreshNative(){try{const s=JSON.parse(window.UltronNative?.status?.()||"null");if(s)setNat(s)}catch{}}
+  function resetOrb(){
+    window.UltronNative?.resetOrbPosition?.();
+    if(nat?.orbOn){window.UltronNative?.setOrb?.(false);setTimeout(()=>window.UltronNative?.setOrb?.(true),700)}
+    setTimeout(refreshNative,900);
+  }
+  function connectGoogle(){
+    if(window.UltronNative?.openGoogle)window.UltronNative.openGoogle();
+    else window.location.href="/api/google/login";
+  }
+
+  // ---- dashboard data (YouTube and calendar, through the server) ----
+  async function loadDash(p=pass){
+    if(!p){setDash(d=>({...d,error:"Set your passcode in Settings to load YouTube and calendar."}));return}
+    setDash(d=>({...d,loading:true,error:""}));
+    try{
+      const r=await fetch("/api/dashboard",{method:"POST",body:JSON.stringify({passcode:p})});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load");
+      setDash({loading:false,google:!!d.google,channel:d.channel||"",videos:d.videos||[],events:d.events||[],error:""});
+    }catch(e){setDash(d=>({...d,loading:false,error:e.message}))}
+  }
+  function findStores(){
+    if(!pass){setStores({loading:false,status:"error",list:[],error:"Set your passcode in Settings first."});return}
+    if(!navigator.geolocation){setStores({loading:false,status:"error",list:[],error:"Location is not available here."});return}
+    setStores({loading:true,status:"",list:[],error:""});
+    navigator.geolocation.getCurrentPosition(async pos=>{
+      try{
+        const r=await fetch("/api/places",{method:"POST",body:JSON.stringify({lat:pos.coords.latitude,lng:pos.coords.longitude,passcode:pass})});
+        const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not search");
+        setStores(d.status==="setup"?{loading:false,status:"setup",list:[],error:""}:{loading:false,status:"ok",list:d.places||[],error:""});
+      }catch(e){setStores({loading:false,status:"error",list:[],error:e.message})}
+    },()=>setStores({loading:false,status:"error",list:[],error:"Allow location for Ultron to find stores near you."}),{timeout:15000,maximumAge:300000});
+  }
+
+  // ---- speech ----
   /** Stops every kind of voice output: cloud audio, the phone's voice, and the browser voice. */
   function stopVoice(){
     try{audio.current?.pause()}catch{}
@@ -75,6 +140,7 @@ export default function Home(){
       setState("idle");
     }
   }
+
   async function ask(q){
     if(!q.trim())return;
     // Local command words are handled on the phone, without a server call.
@@ -84,14 +150,16 @@ export default function Home(){
       if(lastReply.current){setCap(lastReply.current);speak(lastReply.current)}else setCap("Nothing to repeat yet.");
       return;
     }
-    if(!pass){setCap("Set your passcode in Settings first.");setShow(true);return}
+    if(!pass){setCap("Set your passcode in Settings first.");setView("settings");return}
     setState("thinking");setCap(q);setAppr([]);
     try{
       const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,memories:mems,history:hist.current,passcode:pass})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
-      hist.current.push({role:"user",text:q},{role:"model",text:d.reply});
+      hist.current=[...hist.current,{role:"user",text:q},{role:"model",text:d.reply}].slice(-40);
       lastReply.current=d.reply;
-      setCap(d.reply);if(d.approvals)setAppr(d.approvals.map((a,i)=>({...a,id:Date.now()+"-"+i})));
+      setCap(d.reply);
+      if(d.approvals)setAppr(d.approvals.map((a,i)=>({...a,id:Date.now()+"-"+i})));
+      addHistory(q,d.reply,d.approvals?.length||0);
       speak(d.reply);
     }catch(e){setCap("Error: "+e.message);setState("idle")}
   }
@@ -146,7 +214,35 @@ export default function Home(){
     try{r.start()}catch{setState("idle");setCap("Voice input couldn't start. Try again.")}
   }
   askRef.current=ask;listenRef.current=listen;
-  function toggleWake(){const v=!wake;setWake(v);localStorage.setItem("uw",v?"1":"0")}
+
+  // ---- effects ----
+  useEffect(()=>{
+    const p=localStorage.getItem("up")||"";
+    setPass(p);setWake(localStorage.getItem("uw")==="1");setName(localStorage.getItem("uname")||"");
+    try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}
+    let h=[];try{h=JSON.parse(localStorage.getItem("uh")||"[]")}catch{}
+    setHistory(h);
+    hist.current=h.slice(0,20).reverse().flatMap(e=>[{role:"user",text:e.q},{role:"model",text:e.reply}]);
+    lastReply.current=h[0]?.reply||"";
+    setInApp(!!window.UltronSpeech);
+    refreshVoice();refreshNative();
+    if(p)loadDash(p);
+  },[]);
+  // Voice ID: the app reports the saved profile and each recognised speaker through this handler.
+  useEffect(()=>{
+    window.__ultronVoice=(type,json)=>{
+      let d={};try{d=JSON.parse(json)}catch{}
+      if(type==="speaker")setSpk(d);
+      else if(type==="enroll"){
+        const why={"not-allowed":"Allow the microphone first.","mic-busy":"Microphone is busy. Try again in a moment.","too-quiet":"Too quiet. Speak clearly for about 4 seconds."};
+        setVmsg(d.ok?`Sample ${d.count} saved. ${d.count<3?"Record at least one more, then save.":"You can save your voice now."}`:(why[d.reason]||"Sample failed. Try again."));
+        refreshVoice();
+      } else if(type==="saved"){setVmsg(d.ok?`Voice saved for ${d.name}.`:"Record at least 2 samples first.");refreshVoice()}
+      else if(type==="forgotten"){setVmsg("Voice profile deleted.");setSpk(null);refreshVoice()}
+    };
+    return()=>{delete window.__ultronVoice};
+  },[]);
+  useEffect(()=>{if(view==="settings"){refreshVoice();refreshNative()}},[view]);
   useEffect(()=>{
     if(!wake||state!=="idle")return;
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -163,74 +259,346 @@ export default function Home(){
       if(rest.length>2)askRef.current(rest);else setTimeout(()=>listenRef.current(),250);
     };
     r.onend=()=>{if(!done)try{r.start()}catch{}};
-    r.onerror=ev=>{if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){done=true;setWake(false);localStorage.setItem("uw","0");setCap("Mic blocked. Allow it in Chrome settings.")}};
+    r.onerror=ev=>{if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){done=true;setWake(false);try{localStorage.setItem("uw","0")}catch{}setCap("Mic blocked. Allow it in Chrome settings.")}};
     try{r.start()}catch{}
     return()=>{done=true;r.onend=null;try{r.abort()}catch{}};
   },[wake,state]);
+
+  // ---- voice profile (inside the app) ----
+  function saveMemory(){if(mi.trim()){saveMems([...mems,mi.trim()]);setMi("")}}
+
+  // ---- render helpers ----
   const sp={idle:40,listening:8,thinking:5,speaking:14}[state];
-  return(<main style={{minHeight:"100vh",padding:"env(safe-area-inset-top) 16px 40px",maxWidth:560,margin:"0 auto",background:"radial-gradient(circle at 90% 0,rgba(255,122,26,.25),transparent 45%),radial-gradient(circle at 5% 100%,rgba(46,107,255,.25),transparent 50%)"}}>
-    <style>{`@keyframes s{to{transform:rotate(360deg)}}@keyframes b{50%{transform:scale(1.12)}}.o{transform-origin:200px 200px}input,button,textarea{font:inherit}`}</style>
-    <div style={{display:"flex",alignItems:"center",padding:"14px 0"}}>
-      <b style={{fontSize:22,letterSpacing:-1,background:"linear-gradient(90deg,#FF7A1A,#FFB067 35%,#3CC8FF)",WebkitBackgroundClip:"text",color:"transparent"}}>ULTRON</b>
-      {wake&&<span style={{marginLeft:10,fontSize:12,color:"#9FB0D6"}}>👂 Say "Hey Ultron"</span>}
-      {inApp&&spk?.status==="ok"&&<span style={{marginLeft:10,fontSize:12,color:spk.match?"#3CC8FF":"#FFB067"}}>🎙 {spk.match?spk.name:"Unknown voice"}</span>}
-      <span style={{flex:1}}/><button onClick={()=>setShow(!show)} style={btn}>⚙️</button>
-    </div>
-    {show&&<div style={{background:"#F7F8FC",color:"#0E1424",borderRadius:20,padding:16,marginBottom:12}}>
-      <b>Passcode</b><br/><input type="password" value={pass} onChange={e=>{setPass(e.target.value);localStorage.setItem("up",e.target.value)}} placeholder="Your APP_PASSCODE" style={inp}/>
-      <p><b>Memory</b></p>{mems.map((m,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",padding:"4px 0"}}>{m}<button onClick={()=>saveMems(mems.filter((_,j)=>j!==i))} style={{...btn,color:"#DC2626",background:"none"}}>Delete</button></div>)}
-      <input value={mi} onChange={e=>setMi(e.target.value)} placeholder="e.g. My channel is Beyond The Unknown" style={inp}/>
-      <button style={{...btn,background:"#FF7A1A",marginTop:8}} onClick={()=>{if(mi.trim()){saveMems([...mems,mi.trim()]);setMi("")}}}>Add memory</button>
-      <button style={{...btn,marginTop:8,marginLeft:8}} onClick={()=>setMuted(!muted)}>{muted?"🔇 Voice off":"🔊 Voice on"}</button>
-      <button style={{...btn,marginTop:8,marginLeft:8,background:wake?"#FF7A1A":"#fff"}} onClick={toggleWake}>{wake?"👂 Wake word on":"👂 Wake word off"}</button>
-      <p><b>Voice profile</b></p>
-      {!inApp?<div style={{fontSize:13,color:"#5b6478"}}>Voice recognition works in the Ultron app.</div>:<>
-        <div style={{fontSize:13,color:"#5b6478",marginBottom:6}}>{voice.enrolled?`Saved for ${voice.name}. Ultron recognises this voice on this phone.`:"Not set up yet. Record 3 short samples, then save."}</div>
-        <input value={vn} onChange={e=>setVn(e.target.value)} placeholder="Your name" style={inp}/>
-        <button style={{...btn,marginTop:8}} onClick={()=>{setVmsg("Recording… speak normally for 4 seconds.");window.UltronSpeech.enrollSample()}}>🎙 Record sample ({voice.samples}/3)</button>
-        <button style={{...btn,marginTop:8,marginLeft:8,background:"#FF7A1A"}} disabled={voice.samples<2||!vn.trim()} onClick={()=>window.UltronSpeech.saveVoice(vn)}>Save voice</button>
-        <button style={{...btn,marginTop:8,marginLeft:8,color:"#DC2626"}} onClick={()=>window.UltronSpeech.forgetVoice()}>Forget my voice</button>
-        {vmsg&&<div style={{fontSize:13,marginTop:6}}>{vmsg}</div>}
-        <p style={{fontSize:12,color:"#5b6478"}}>Stored only on this phone, as numbers and never as audio. Voice matching is approximate and never approves actions. Approvals still need your fingerprint or face.</p>
-      </>}
-    </div>}
-    <div style={{display:"flex",justifyContent:"center"}}>
-      <svg onClick={listen} viewBox="0 0 400 400" width="300" style={{maxWidth:"72vw",cursor:"pointer",filter:"drop-shadow(0 0 30px rgba(255,122,26,.4))"}}>
-        <defs><radialGradient id="c"><stop offset="0" stopColor="#fff"/><stop offset=".25" stopColor="#FFE0C2"/><stop offset=".6" stopColor="#FF7A1A"/><stop offset="1" stopColor="#FF7A1A" stopOpacity="0"/></radialGradient></defs>
-        <circle className="o" cx="200" cy="200" r="185" fill="none" stroke="#FF7A1A" strokeWidth="3" strokeDasharray="46 18 8 18" style={{animation:`s ${sp}s linear infinite`}}/>
-        <circle className="o" cx="200" cy="200" r="165" fill="none" stroke="#3CC8FF" strokeWidth="9" strokeDasharray="130 70" opacity=".8" style={{animation:`s ${sp/2}s linear infinite reverse`}}/>
-        <circle cx="200" cy="200" r="140" fill="none" stroke="#FFB067" strokeWidth="2"/>
-        {ticks.map(i=><line key={i} x1="200" x2="200" y1={i%6?70:66} y2={i%6?76:80} stroke={i%6?"#3CC8FF":"#FF7A1A"} strokeWidth="1.5" transform={`rotate(${i*5} 200 200)`}/>)}
-        <circle className="o" cx="200" cy="200" r="95" fill="url(#c)" style={{animation:`b ${state==="speaking"?.6:3.5}s ease-in-out infinite`}}/>
-        <circle cx="200" cy="200" r="22" fill="none" stroke="#fff" strokeWidth="4"/><circle cx="200" cy="200" r="11" fill="#fff"/>
-      </svg>
-    </div>
-    <div style={{textAlign:"center",margin:"8px 0 14px",padding:"12px 18px",borderRadius:22,border:"1px solid rgba(255,255,255,.14)",background:"rgba(14,20,36,.72)",fontWeight:700,minHeight:48,whiteSpace:"pre-wrap"}}>{cap}</div>
-    {appr.map(a=><div key={a.id} style={{background:"#F7F8FC",color:"#0E1424",border:"2px solid #FF7A1A",borderRadius:20,padding:16,marginBottom:12}}>
-      {a.tool==="create_event"?<>
-        <b>Approval needed: add to calendar</b>
-        <div style={{margin:"8px 0"}}><b>{a.args?.title}</b><br/>{fmt(a.args?.start)} to {fmt(a.args?.end)}</div>
-      </>:a.tool==="device_action"?<>
-        <b>Approval needed: phone action</b>
-        <div style={{margin:"8px 0"}}><b>{a.label}</b></div>
-      </>:<>
-        <b>Approval needed: public reply</b>
-        <div style={{margin:"8px 0",fontSize:14}}><b>{a.original?.author}:</b> {a.original?.text}</div>
-        <textarea value={a.args.text} onChange={e=>editText(a.id,e.target.value)} rows={3} style={{...inp,resize:"vertical"}}/>
-      </>}
-      <div style={{marginTop:8}}>
-        <button style={{...btn,background:"#FF7A1A"}} onClick={()=>decide(a,true)}>Approve</button>
-        <button style={{...btn,marginLeft:8,border:"1.5px solid #DC2626",color:"#DC2626",background:"none"}} onClick={()=>decide(a,false)}>Cancel</button>
-      </div>
-    </div>)}
-    <div style={{display:"flex",flexWrap:"wrap",gap:8,justifyContent:"center",marginBottom:12}}>
-      {chips.map(([l,q])=><button key={l} onClick={()=>ask(q)} style={{background:"rgba(14,20,36,.72)",color:"#fff",border:"1px solid rgba(255,255,255,.14)",borderRadius:20,padding:"7px 13px",cursor:"pointer"}}>{l}</button>)}
-    </div>
-    <form onSubmit={e=>{e.preventDefault();ask(txt);setTxt("")}} style={{display:"flex",gap:8}}>
-      <input value={txt} onChange={e=>setTxt(e.target.value)} placeholder="Ask Ultron…" style={{...inp,flex:1,background:"rgba(14,20,36,.72)",color:"#fff",border:"1px solid rgba(255,255,255,.14)"}}/>
-      <button style={{...btn,background:"#FF7A1A"}}>Send</button>
+  const stateLabel={idle:"Ready",listening:"Listening…",thinking:"Thinking…",speaking:"Speaking…"}[state];
+  const total=history.length;
+  const last=history[0];
+  const filtered=filter?history.filter(h=>h.cat===filter):history;
+  const initial=(name||"U").trim()[0]?.toUpperCase()||"U";
+
+  const composer=(
+    <form className="ul-composer" onSubmit={e=>{e.preventDefault();ask(txt);setTxt("")}}>
+      <input className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder="Ask Ultron…" aria-label="Ask Ultron"/>
+      <button className="ul-chip primary" type="submit">Send</button>
     </form>
-  </main>)
+  );
+
+  const approvals=appr.map(a=><div key={a.id} className="ul-appr ul-fade">
+    {a.tool==="create_event"?<>
+      <b>Approval needed: add to calendar</b>
+      <div className="ul-appr-body"><b>{a.args?.title}</b><br/>{fmt(a.args?.start)} to {fmt(a.args?.end)}</div>
+    </>:a.tool==="device_action"?<>
+      <b>Approval needed: phone action</b>
+      <div className="ul-appr-body"><b>{a.label}</b></div>
+    </>:<>
+      <b>Approval needed: public reply</b>
+      <div className="ul-appr-body" style={{fontSize:14}}><b>{a.original?.author}:</b> {a.original?.text}</div>
+      <textarea className="ul-input" value={a.args.text} onChange={e=>editText(a.id,e.target.value)} rows={3}/>
+    </>}
+    <div className="ul-actions">
+      <button className="ul-chip primary" onClick={()=>decide(a,true)}>Approve</button>
+      <button className="ul-chip danger" onClick={()=>decide(a,false)}>Cancel</button>
+    </div>
+  </div>);
+
+  const videosBody=dash.loading?<p className="ul-dim">Loading…</p>
+    :dash.google===false?<div><p className="ul-dim">Connect your Google account to see your YouTube videos and calendar.</p><div className="ul-actions"><button className="ul-chip primary" onClick={connectGoogle}>Connect Google</button></div></div>
+    :dash.error?<p className="ul-dim">{dash.error}</p>
+    :dash.videos.length?dash.videos.map(v=><a key={v.id} className="ul-video" href={v.url}><img src={v.thumb} alt=""/><span><b>{v.title}</b><span className="ul-hint">{v.views.toLocaleString("en-IN")} views</span></span></a>)
+    :<p className="ul-dim">No videos found on this channel yet.</p>;
+
+  const eventsBody=dash.events.length?dash.events.map((e,i)=><div key={i} className="ul-ev"><b>{e.title}</b><span className="ul-hint">{e.when?fmt(e.when):""}</span></div>)
+    :<p className="ul-dim">{dash.google?"Nothing in the next 7 days.":"Connect Google to see your calendar."}</p>;
+
+  const storesBody=stores.status==="setup"?<p className="ul-dim">Nearby stores need a Google Maps key on the server (GOOGLE_MAPS_API_KEY, with the Places API enabled).</p>
+    :stores.error?<p className="ul-dim">{stores.error}</p>
+    :stores.list.length?stores.list.map(s=><a key={s.id} className="ul-store" href={s.url||undefined}><b>{s.name}</b><span className="ul-hint">{s.address}</span><span className="ul-hint">{s.rating?`★ ${s.rating}`:""}{s.open===true?" · Open now":s.open===false?" · Closed now":""}</span></a>)
+    :<p className="ul-dim">{stores.status==="ok"?"No stores found within 2 km.":"Find shops near you. Uses your location."}</p>;
+
+  return(<div className="ul-app">
+    <style>{`html,body{background:#070B16}@keyframes s{to{transform:rotate(360deg)}}@keyframes b{50%{transform:scale(1.12)}}.o{transform-origin:200px 200px}
+.ul-app{min-height:100vh;color:#EEF3FF;background:radial-gradient(circle at 88% -8%,rgba(255,122,26,.16),transparent 42%),radial-gradient(circle at -6% 108%,rgba(60,200,255,.14),transparent 45%),#070B16;padding-bottom:110px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+input,button,textarea{font:inherit}
+.ul-top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:10px;padding:12px 18px;padding-top:calc(12px + env(safe-area-inset-top));background:rgba(7,11,22,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.06)}
+.ul-brand{font-size:22px;letter-spacing:-.5px;background:linear-gradient(90deg,#FF7A1A,#FFB067 35%,#3CC8FF);-webkit-background-clip:text;background-clip:text;color:transparent}
+.ul-badge{font-size:12px;font-weight:700}
+.ul-wake{font-size:12px;color:#8FA0C4}
+.ul-rel{position:relative}
+.ul-icon,.ul-avatar{width:40px;height:40px;border-radius:14px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:#EEF3FF;cursor:pointer;position:relative;display:grid;place-items:center;font-size:16px;font-weight:800;transition:transform .15s,background .2s}
+.ul-icon:hover{background:rgba(255,255,255,.1)}
+.ul-avatar{background:linear-gradient(135deg,#FF7A1A,#3CC8FF);color:#0B0F1C;border:0}
+.ul-icon:active,.ul-avatar:active{transform:scale(.92)}
+.ul-dot{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:9px;background:#FF7A1A;color:#0B0F1C;font-size:11px;font-style:normal;font-weight:800;display:grid;place-items:center;padding:0 5px}
+.ul-pop{position:absolute;right:0;top:48px;width:min(300px,86vw);z-index:60;background:rgba(14,20,38,.97);border:1px solid rgba(60,200,255,.25);border-radius:18px;padding:14px;box-shadow:0 20px 50px rgba(0,0,0,.5);text-align:left}
+.ul-pop h4{margin:4px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#3CC8FF}
+.ul-pop-row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px}
+.ul-grid{display:grid;grid-template-columns:minmax(240px,290px) minmax(0,1fr) minmax(260px,330px);gap:18px;padding:18px;max-width:1280px;margin:0 auto;align-items:start}
+.ul-col-l,.ul-col-r{display:flex;flex-direction:column;gap:16px;min-width:0}
+.ul-center{display:flex;flex-direction:column;align-items:center;min-width:0;gap:10px}
+.ul-single{max-width:760px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:16px}
+.ul-card{background:rgba(16,22,42,.74);border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:16px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 12px 40px rgba(0,0,0,.35);min-width:0}
+.ul-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.ul-h{margin:0;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#3CC8FF;font-weight:700}
+.ul-cats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ul-cat{text-align:left;display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:16px;border:1px solid rgba(255,255,255,.07);background:rgba(8,12,24,.55);color:#EEF3FF;cursor:pointer;transition:transform .2s,border-color .2s}
+.ul-cat:hover{border-color:rgba(60,200,255,.4);transform:translateY(-2px)}
+.ul-cat:active{transform:scale(.97)}
+.ul-cat-t{font-size:11px;font-weight:800;letter-spacing:.06em}
+.ul-bar{height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
+.ul-bar i{display:block;height:100%;border-radius:6px;transition:width .7s cubic-bezier(.2,.8,.2,1)}
+.ul-recent{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:10px 0;background:none;border:0;border-top:1px solid rgba(255,255,255,.06);color:#EEF3FF;cursor:pointer;font-size:14px}
+.ul-recent span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ul-kv{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;font-size:14px}
+.ul-tag{font-size:11px;font-weight:700;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.ul-reply{font-size:14px;line-height:1.5;color:#C9D6F2;margin:10px 0;white-space:pre-wrap}
+.ul-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.ul-chip{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#EEF3FF;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;cursor:pointer;transition:transform .15s,background .2s,border-color .2s}
+.ul-chip:hover{background:rgba(255,255,255,.12);border-color:rgba(60,200,255,.45)}
+.ul-chip:active{transform:scale(.95)}
+.ul-chip:disabled{opacity:.45;cursor:not-allowed}
+.ul-chip.primary{background:linear-gradient(135deg,#FF7A1A,#FFB067);color:#0B0F1C;border:0}
+.ul-chip.danger{color:#FF8A8A;border-color:rgba(255,100,100,.35)}
+.ul-chip.on{background:rgba(60,200,255,.16);border-color:rgba(60,200,255,.5)}
+.ul-state{font-size:22px;letter-spacing:.04em;color:#EEF3FF;margin-top:8px;min-height:28px}
+.ul-cap{width:100%;max-width:560px;text-align:center;margin:4px 0;padding:14px 18px;border-radius:22px;border:1px solid rgba(255,255,255,.12);background:rgba(14,20,36,.72);font-weight:600;min-height:48px;white-space:pre-wrap;line-height:1.5;box-sizing:border-box;animation:ulFade .4s ease both}
+.ul-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0}
+.ul-composer{display:flex;gap:8px;width:100%;max-width:560px}
+.ul-input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(255,255,255,.14);padding:11px 13px;background:rgba(8,12,24,.65);color:#EEF3FF;outline:none;transition:border-color .2s,box-shadow .2s}
+.ul-input:focus{border-color:rgba(60,200,255,.6);box-shadow:0 0 0 3px rgba(60,200,255,.15)}
+.ul-appr{width:100%;max-width:560px;box-sizing:border-box;border:1px solid rgba(255,122,26,.6);background:rgba(20,26,46,.9);border-radius:18px;padding:14px}
+.ul-appr-body{margin:8px 0}
+.ul-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.ul-msg{padding:12px 0;border-top:1px solid rgba(255,255,255,.06)}
+.ul-q{display:flex;justify-content:space-between;gap:8px;font-weight:700;flex-wrap:wrap}
+.ul-a{margin-top:8px;background:rgba(8,12,24,.55);border-radius:14px;padding:12px}
+.ul-a p{margin:0 0 8px;white-space:pre-wrap;line-height:1.5;color:#C9D6F2;font-size:14px}
+.ul-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
+.ul-row-x{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.ul-row-x .ul-input{width:auto;min-width:160px}
+.ul-hint{display:block;font-size:12px;color:#8FA0C4;margin-top:2px}
+.ul-dim{color:#8FA0C4;font-size:13px;margin:0}
+.ul-sub{margin:18px 0 4px;font-size:12px;font-weight:700;color:#FFB067;letter-spacing:.06em;text-transform:uppercase}
+.ul-addrow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ul-addrow .ul-input{flex:1;min-width:200px}
+.ul-video{display:flex;gap:10px;align-items:center;padding:8px 0;color:#EEF3FF;text-decoration:none;border-top:1px solid rgba(255,255,255,.06);transition:background .2s}
+.ul-video:hover{background:rgba(255,255,255,.03)}
+.ul-video img{width:96px;height:54px;object-fit:cover;border-radius:10px;flex-shrink:0;background:#111a33}
+.ul-video span{min-width:0;display:flex;flex-direction:column;font-size:13px;line-height:1.35}
+.ul-video b{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ul-ev,.ul-store{display:flex;flex-direction:column;gap:2px;padding:9px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;color:#EEF3FF;text-decoration:none}
+.ul-toggle{position:relative;width:46px;height:26px;border-radius:999px;border:0;background:rgba(255,255,255,.14);cursor:pointer;transition:background .25s;flex-shrink:0;padding:0}
+.ul-toggle span{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.ul-toggle.on{background:linear-gradient(90deg,#FF7A1A,#FFB067)}
+.ul-toggle.on span{transform:translateX(20px)}
+.ul-nav{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:6px;padding:8px;border-radius:26px;background:rgba(12,18,36,.88);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);z-index:50;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.ul-nav button{width:58px;height:46px;border-radius:16px;border:0;background:transparent;color:#8FA0C4;cursor:pointer;font-size:18px;transition:background .25s,color .25s,transform .2s}
+.ul-nav button:active{transform:scale(.92)}
+.ul-nav button.on{background:linear-gradient(135deg,rgba(255,122,26,.22),rgba(60,200,255,.22));color:#fff;box-shadow:inset 0 0 0 1px rgba(60,200,255,.4)}
+.ul-fade{animation:ulFade .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes ulFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:980px){.ul-grid{grid-template-columns:1fr;padding:14px;gap:16px}.ul-center{order:-1}.ul-col-l{order:1}.ul-col-r{order:2}}
+@media (max-width:520px){.ul-brand{font-size:19px}.ul-wake{display:none}.ul-cat{padding:10px}}
+@media (prefers-reduced-motion:reduce){.ul-fade,.ul-cap{animation:none}.ul-cat,.ul-chip,.ul-btn{transition:none}}
+`}</style>
+
+    <header className="ul-top">
+      <b className="ul-brand">ULTRON</b>
+      {inApp&&spk?.status==="ok"&&<span className="ul-badge" style={{color:spk.match?"#3CC8FF":"#FFB067"}}>🎙 {spk.match?spk.name:"Unknown voice"}</span>}
+      {wake&&<span className="ul-wake">👂 Say "Hey Ultron"</span>}
+      <span style={{flex:1}}/>
+      <div className="ul-rel">
+        <button className="ul-icon" aria-label="Notifications" onClick={()=>setMenu(menu==="notif"?"":"notif")}>
+          🔔{appr.length>0&&<i className="ul-dot">{appr.length}</i>}
+        </button>
+        {menu==="notif"&&<div className="ul-pop ul-fade">
+          <h4>Waiting for you</h4>
+          {appr.length?appr.map(a=><div key={a.id} className="ul-pop-row"><span>{a.tool==="create_event"?a.args?.title:a.tool==="device_action"?a.label:"Public reply"}</span><button className="ul-chip" onClick={()=>{setMenu("");setView("home")}}>Review</button></div>)
+            :<p className="ul-dim">Nothing is waiting for approval.</p>}
+          <h4 style={{marginTop:12}}>Recent approvals</h4>
+          {history.filter(h=>h.approvals).slice(0,5).map(h=><div key={h.id} className="ul-pop-row"><span>{h.q}</span><span className="ul-hint">{ago(h.t)}</span></div>)}
+          {!history.some(h=>h.approvals)&&<p className="ul-dim">Actions that need approval appear here.</p>}
+        </div>}
+      </div>
+      <div className="ul-rel">
+        <button className="ul-avatar" aria-label="Profile" onClick={()=>setMenu(menu==="profile"?"":"profile")}>{initial}</button>
+        {menu==="profile"&&<div className="ul-pop ul-fade">
+          <b>{name||"Your profile"}</b>
+          <p className="ul-dim" style={{margin:"4px 0 10px"}}>{pass?"Passcode set in this browser":"No passcode yet"}</p>
+          <div className="ul-actions">
+            <button className="ul-chip" onClick={()=>{setMenu("");setView("settings")}}>Settings</button>
+            {pass&&<button className="ul-chip danger" onClick={lock}>Lock</button>}
+          </div>
+        </div>}
+      </div>
+    </header>
+
+    <main className="ul-main" onClick={()=>{if(menu)setMenu("")}}>
+      {view==="home"&&<div className="ul-grid ul-fade">
+        <aside className="ul-col-l">
+          <Card title="Previous search history" action={<button className="ul-chip" onClick={()=>setView("chat")}>View all</button>}>
+            <div className="ul-cats">
+              {CATS.map(([c,col])=>{const n=history.filter(h=>h.cat===c).length;const pct=total?Math.round(n/total*100):0;return(
+                <button key={c} className="ul-cat" onClick={()=>{setFilter(c);setView("chat")}}>
+                  <span className="ul-cat-t" style={{color:col}}>{c.toUpperCase()}</span>
+                  <span className="ul-dim">{pct}%</span>
+                  <div className="ul-bar"><i style={{width:pct+"%",background:col}}/></div>
+                  <span className="ul-hint">{n} command{n===1?"":"s"}</span>
+                </button>);})}
+            </div>
+            {!total&&<p className="ul-dim" style={{marginTop:12}}>Your commands are grouped here as you use Ultron.</p>}
+          </Card>
+          <Card title="Recent commands">
+            {history.slice(0,5).map(h=><button key={h.id} className="ul-recent" onClick={()=>{setCap(h.reply);lastReply.current=h.reply}}><span>{h.q}</span><span className="ul-hint" style={{whiteSpace:"nowrap"}}>{ago(h.t)}</span></button>)}
+            {!total&&<p className="ul-dim">No commands yet.</p>}
+          </Card>
+        </aside>
+
+        <section className="ul-center">
+          <div style={{display:"flex",justifyContent:"center"}}>
+            <svg onClick={listen} viewBox="0 0 400 400" width="300" style={{maxWidth:"72vw",cursor:"pointer",filter:"drop-shadow(0 0 30px rgba(255,122,26,.4))"}}>
+              <defs><radialGradient id="c"><stop offset="0" stopColor="#fff"/><stop offset=".25" stopColor="#FFE0C2"/><stop offset=".6" stopColor="#FF7A1A"/><stop offset="1" stopColor="#FF7A1A" stopOpacity="0"/></radialGradient></defs>
+              <circle className="o" cx="200" cy="200" r="185" fill="none" stroke="#FF7A1A" strokeWidth="3" strokeDasharray="46 18 8 18" style={{animation:`s ${sp}s linear infinite`}}/>
+              <circle className="o" cx="200" cy="200" r="165" fill="none" stroke="#3CC8FF" strokeWidth="9" strokeDasharray="130 70" opacity=".8" style={{animation:`s ${sp/2}s linear infinite reverse`}}/>
+              <circle cx="200" cy="200" r="140" fill="none" stroke="#FFB067" strokeWidth="2"/>
+              {ticks.map(i=><line key={i} x1="200" x2="200" y1={i%6?70:66} y2={i%6?76:80} stroke={i%6?"#3CC8FF":"#FF7A1A"} strokeWidth="1.5" transform={`rotate(${i*5} 200 200)`}/>)}
+              <circle className="o" cx="200" cy="200" r="95" fill="url(#c)" style={{animation:`b ${state==="speaking"?.6:3.5}s ease-in-out infinite`}}/>
+              <circle cx="200" cy="200" r="22" fill="none" stroke="#fff" strokeWidth="4"/><circle cx="200" cy="200" r="11" fill="#fff"/>
+            </svg>
+          </div>
+          <div className="ul-state">{stateLabel}</div>
+          <div className="ul-cap">{cap}</div>
+          {approvals}
+          <div className="ul-chips">
+            {chips.map(([l,q])=><button key={l} className="ul-chip" onClick={()=>ask(q)}>{l}</button>)}
+          </div>
+          {composer}
+        </section>
+
+        <aside className="ul-col-r">
+          <Card title="Searched by command">
+            {last?<>
+              <div className="ul-kv"><span className="ul-dim">Title</span><b style={{textAlign:"right"}}>{last.q}</b></div>
+              <div className="ul-kv"><span className="ul-dim">Category</span><span className="ul-tag" style={{color:catColor(last.cat),borderColor:catColor(last.cat)}}>{last.cat}</span></div>
+              <div className="ul-kv"><span className="ul-dim">Answered</span><span>{ago(last.t)}</span></div>
+              <p className="ul-reply">{last.reply.slice(0,240)}{last.reply.length>240?"…":""}</p>
+              <div className="ul-actions">
+                <button className="ul-chip" onClick={()=>speak(last.reply)}>🔊 Read aloud</button>
+                <button className="ul-chip" onClick={()=>setView("chat")}>Full conversation</button>
+              </div>
+            </>:<p className="ul-dim">The result of your last command appears here.</p>}
+          </Card>
+          <Card title="Videos" action={<button className="ul-chip" onClick={()=>loadDash()} disabled={dash.loading}>{dash.loading?"Loading…":"Refresh"}</button>}>
+            {videosBody}
+          </Card>
+          <Card title="Upcoming">{eventsBody}</Card>
+          <Card title="Nearby stores" action={<button className="ul-chip" onClick={findStores} disabled={stores.loading}>{stores.loading?"Finding…":"Find"}</button>}>
+            {storesBody}
+          </Card>
+        </aside>
+      </div>}
+
+      {view==="chat"&&<div className="ul-single ul-fade">
+        <Card title="Conversation" action={filter?<button className="ul-chip" onClick={()=>setFilter("")}>{filter} ✕</button>:null}>
+          <div className="ul-filters">
+            {["",...CATS.map(c=>c[0])].map(c=><button key={c||"all"} className={"ul-chip"+(filter===c?" on":"")} onClick={()=>setFilter(c)}>{c||"All"}</button>)}
+          </div>
+          {filtered.length?filtered.map(h=><div key={h.id} className="ul-msg ul-fade">
+            <div className="ul-q"><span>{h.q}</span><span className="ul-hint">{h.cat} · {ago(h.t)}</span></div>
+            <div className="ul-a"><p>{h.reply}</p><button className="ul-chip" onClick={()=>speak(h.reply)}>🔊 Replay</button></div>
+          </div>):<p className="ul-dim">No conversation{filter?` in ${filter} yet`:" yet"}. Ask Ultron something below.</p>}
+        </Card>
+        {approvals}
+        {composer}
+      </div>}
+
+      {view==="memory"&&<div className="ul-single ul-fade">
+        <Card title="Memory">
+          <p className="ul-dim">Things Ultron should always remember about you. Saved in this browser.</p>
+          {mems.map((m,i)=><div key={i} className="ul-row"><span>{m}</span><button className="ul-chip danger" onClick={()=>saveMems(mems.filter((_,j)=>j!==i))}>Delete</button></div>)}
+          {!mems.length&&<p className="ul-dim" style={{margin:"12px 0"}}>Nothing saved yet.</p>}
+          <div className="ul-addrow">
+            <input className="ul-input" value={mi} onChange={e=>setMi(e.target.value)} placeholder="e.g. My channel is Beyond The Unknown" aria-label="New memory"/>
+            <button className="ul-chip primary" onClick={saveMemory}>Add memory</button>
+          </div>
+        </Card>
+      </div>}
+
+      {view==="settings"&&<div className="ul-single ul-fade">
+        <Card title="Account">
+          <Row title="Passcode" hint="Needed for every request. Stored in this browser only.">
+            <input type="password" className="ul-input" value={pass} placeholder="Your APP_PASSCODE" aria-label="Passcode"
+              onChange={e=>{setPass(e.target.value);try{localStorage.setItem("up",e.target.value)}catch{}}}/>
+          </Row>
+          <Row title="Your name" hint={name?`Shown on your profile: ${name}`:"Shown on your profile."}>
+            <input className="ul-input" value={nameIn} placeholder={name||"Your name"} aria-label="Your name" onChange={e=>setNameIn(e.target.value)}/>
+            <button className="ul-chip" onClick={saveName}>Save</button>
+          </Row>
+          <Row title="Google account" hint={dash.google?"Connected. YouTube videos and calendar are live.":"Not connected. Connect to see YouTube and calendar."}>
+            <button className="ul-chip" onClick={connectGoogle}>{dash.google?"Reconnect":"Connect"}</button>
+          </Row>
+          <Row title="Memory" hint="Things Ultron always remembers about you.">
+            <button className="ul-chip" onClick={()=>setView("memory")}>Open memory</button>
+          </Row>
+        </Card>
+
+        <Card title="Voice">
+          <Row title="Voice replies" hint="Ultron speaks its answers aloud.">
+            <Toggle on={!muted} label="Voice replies" onChange={v=>{setMuted(!v);if(!v)stopVoice()}}/>
+          </Row>
+          <Row title="Wake word" hint='Say "Hey Ultron" to give a command (Chrome or the app).'>
+            <Toggle on={wake} label="Wake word" onChange={()=>toggleWake()}/>
+          </Row>
+          <Row title="Test voice" hint="Hear how replies sound.">
+            <button className="ul-chip" onClick={()=>speak("Ultron is ready.")}>Play</button>
+          </Row>
+          {inApp&&<>
+            <div className="ul-sub">Voice profile</div>
+            <p className="ul-hint" style={{marginTop:0}}>{voice.enrolled?`Saved for ${voice.name}. Recognised on this phone.`:"Not set up. Record 3 short samples, then save."}</p>
+            <div className="ul-addrow"><input className="ul-input" value={vn} onChange={e=>setVn(e.target.value)} placeholder="Your name" aria-label="Voice profile name"/></div>
+            <div className="ul-actions">
+              <button className="ul-chip" onClick={()=>{setVmsg("Recording… speak normally for 4 seconds.");window.UltronSpeech?.enrollSample()}}>🎙 Record sample ({voice.samples}/3)</button>
+              <button className="ul-chip primary" disabled={voice.samples<2||!vn.trim()} onClick={()=>window.UltronSpeech?.saveVoice(vn)}>Save voice</button>
+              <button className="ul-chip danger" onClick={()=>window.UltronSpeech?.forgetVoice()}>Forget my voice</button>
+            </div>
+            {vmsg&&<p className="ul-hint" style={{fontSize:13,marginTop:8}}>{vmsg}</p>}
+            <p className="ul-hint">Stored only on this phone, as numbers and never as audio. Voice matching is approximate and never approves actions.</p>
+          </>}
+        </Card>
+
+        {inApp&&nat&&<Card title="Floating orb and phone">
+          <Row title="Floating orb" hint={nat.overlayAllowed?"Shows Ultron over other apps.":"Needs the 'Display over other apps' permission. Turning it on asks for it."}>
+            <Toggle on={nat.orbOn} label="Floating orb" onChange={v=>{window.UltronNative?.setOrb?.(v);setTimeout(refreshNative,700)}}/>
+          </Row>
+          <Row title="Snap to edges" hint="Moves the orb to the nearest screen edge after a drag.">
+            <Toggle on={nat.snapEdges} label="Snap to edges" onChange={v=>{window.UltronNative?.setSnapEdges?.(v);refreshNative()}}/>
+          </Row>
+          <Row title="Approval alerts" hint="A notification when an action is waiting for approval.">
+            <Toggle on={nat.approvalAlerts} label="Approval alerts" onChange={v=>{window.UltronNative?.setApprovalAlerts?.(v);refreshNative()}}/>
+          </Row>
+          <Row title="Orb animations" hint="Breathing and pulse on the floating orb.">
+            <Toggle on={nat.orbAnimations} label="Orb animations" onChange={v=>{window.UltronNative?.setOrbAnimations?.(v);refreshNative()}}/>
+          </Row>
+          <Row title="Reset orb position" hint="Puts the orb back in its default place.">
+            <button className="ul-chip" onClick={resetOrb}>Reset</button>
+          </Row>
+          <Row title="Device" hint={nat.registered?`Registered. Last unlock: ${nat.lastUnlock}.`:"Not registered yet. Register from the app's main screen."}>
+            <span className="ul-tag">{nat.registered?"Trusted":"Not set up"}</span>
+          </Row>
+        </Card>}
+
+        <Card title="Data">
+          <Row title="Chat history" hint={`${total} command${total===1?"":"s"} saved in this browser.`}>
+            <button className="ul-chip danger" onClick={clearHistory} disabled={!total}>Clear history</button>
+          </Row>
+          <Row title="Export history" hint={inApp?"Export is available in the browser.":"Download your history as a file."}>
+            <button className="ul-chip" onClick={exportHistory} disabled={!total||inApp}>Export</button>
+          </Row>
+        </Card>
+      </div>}
+    </main>
+
+    <nav className="ul-nav" aria-label="Main">
+      {[["home","🏠","Home"],["chat","💬","Chat"],["memory","🧠","Memory"],["settings","⚙️","Settings"]].map(([v,icon,label])=>
+        <button key={v} className={view===v?"on":""} aria-label={label} title={label} onClick={()=>{setView(v);setMenu("")}}>{icon}</button>)}
+    </nav>
+  </div>);
 }
-const btn={border:0,borderRadius:12,padding:"10px 14px",fontWeight:700,cursor:"pointer",background:"#fff",color:"#0E1424"};
-const inp={width:"100%",borderRadius:12,border:"1px solid #cbd2e3",padding:"11px 13px",boxSizing:"border-box"};

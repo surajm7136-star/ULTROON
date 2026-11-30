@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -195,21 +196,34 @@ class OrbService : Service() {
             setOnTouchListener(DragListener())
         }
 
-        statusText = TextView(this).apply {
-            setTextColor(Color.WHITE)
+        // Menu panel in the Ultron dashboard style: dark glass, orange and cyan accents.
+        val heading = TextView(this).apply {
+            text = "ULTRON"
+            setTextColor(0xFFFF7A1A.toInt())
             textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.14f
+            setPadding(0, 0, 0, dp(6))
+        }
+
+        statusText = TextView(this).apply {
+            setTextColor(0xFFBFD0F0.toInt())
+            textSize = 13f
+            setPadding(0, 0, 0, dp(8))
         }
 
         val popupPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(0xF2111827.toInt())
+                cornerRadius = dp(20).toFloat()
+                setColor(0xF0080C16.toInt())
+                setStroke(dp(1), 0x553CC8FF)
             }
             visibility = View.GONE
+            addView(heading, widthMatch())
             addView(statusText, widthMatch())
-            addView(actionButton("Review approvals") { openApp() }, widthMatch())
+            addView(actionButton("Review approvals", primary = true) { openApp() }, widthMatch())
             addView(actionButton("Open web chat") { openWeb() }, widthMatch())
             addView(actionButton("Hide orb") {
                 OrbPrefs.setOrbEnabled(this@OrbService, false)
@@ -238,9 +252,20 @@ class OrbService : Service() {
         ViewGroup.LayoutParams.WRAP_CONTENT
     )
 
-    private fun actionButton(label: String, onClick: () -> Unit) = Button(this).apply {
+    private fun actionButton(label: String, primary: Boolean = false, onClick: () -> Unit) = Button(this).apply {
         text = label
         isAllCaps = false
+        setTextColor(if (primary) 0xFF0B0F1C.toInt() else 0xFFEEF3FF.toInt())
+        background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            if (primary) {
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                colors = intArrayOf(0xFFFF7A1A.toInt(), 0xFFFFB067.toInt())
+            } else {
+                setColor(0xFF161F38.toInt())
+                setStroke(dp(1), 0x403CC8FF)
+            }
+        }
         setOnClickListener { onClick() }
     }
 
