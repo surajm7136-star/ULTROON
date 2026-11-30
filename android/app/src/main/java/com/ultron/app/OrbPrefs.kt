@@ -90,6 +90,14 @@ object OrbPrefs {
     fun panelOpacity(c: Context) = prefs(c).getInt("panel_opacity", 94).coerceIn(10, 100)
     fun setPanelOpacity(c: Context, percent: Int) { prefs(c).edit().putInt("panel_opacity", percent.coerceIn(10, 100)).apply() }
 
+    /** When the screen last turned off. Used to tell whether the phone has been unused for an hour. */
+    fun lastScreenOff(c: Context) = prefs(c).getLong("last_screen_off", 0L)
+    fun setLastScreenOff(c: Context, ms: Long) { prefs(c).edit().putLong("last_screen_off", ms).apply() }
+
+    /** Greet the owner after an unlock that follows an hour of no use. On by default. */
+    fun greetingOn(c: Context) = prefs(c).getBoolean("greeting", true)
+    fun setGreeting(c: Context, v: Boolean) { prefs(c).edit().putBoolean("greeting", v).apply() }
+
     fun phoneVoice(c: Context): String = prefs(c).getString("phone_voice", "") ?: ""
     fun setPhoneVoice(c: Context, name: String) { prefs(c).edit().putString("phone_voice", name).apply() }
 

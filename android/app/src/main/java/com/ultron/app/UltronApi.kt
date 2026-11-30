@@ -59,17 +59,6 @@ object UltronApi {
         return post("/api/chat", body)
     }
 
-    /** Approves (`approve`) or cancels (`reject`) an action created in chat. Returns the result message. */
-    fun decideChat(passcode: String, approvalId: String, tool: String, args: JSONObject?, decision: String): String {
-        val body = JSONObject()
-            .put("passcode", passcode)
-            .put("approvalId", approvalId)
-            .put("tool", tool)
-            .put("decision", decision)
-        if (args != null) body.put("args", args)
-        return post("/api/approve", body).optString("message", "Done.")
-    }
-
     /** Reads a reply aloud with a cloud voice. Returns MP3 bytes, or throws if the voice is unavailable. */
     fun speech(passcode: String, text: String, voiceId: String): ByteArray {
         val request = Request.Builder()

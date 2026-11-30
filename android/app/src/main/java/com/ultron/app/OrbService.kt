@@ -6,8 +6,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
@@ -63,6 +65,8 @@ class OrbService : Service() {
         private const val ORB_DP = 96
         private const val PANEL_DP = 260
         private const val HOLD_MS = 450L
+        /** An hour unused before the unlock greeting. */
+        private const val IDLE_MS = 60L * 60L * 1000L
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, OrbService::class.java).setAction(ACTION_START))
@@ -110,10 +114,16 @@ class OrbService : Service() {
     private val dragSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
     private val approvalWatcher by lazy { ApprovalWatcher(this) }
     private var assistView: TextView? = null
-    private var approvalBox: LinearLayout? = null
-    private val pendingApprovals = ArrayList<OrbApproval>()
-    private val net = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var assistLine = ""
+    private var receiverRegistered = false
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> OrbPrefs.setLastScreenOff(context, System.currentTimeMillis())
+                Intent.ACTION_USER_PRESENT -> onUnlock()
+            }
+        }
+    }
 
     private val assistantListener = object : OrbAssistant.Listener {
         override fun onStateChanged(state: OrbState) {
@@ -125,11 +135,6 @@ class OrbService : Service() {
             expand()
         }
         override fun onMessage(text: String) = showAssist(text)
-        override fun onApprovals(items: List<OrbApproval>) {
-            pendingApprovals.addAll(items)
-            renderApprovals()
-            expand()
-        }
     }
     private val assistant by lazy { OrbAssistant(this, assistantListener) }
 
@@ -272,6 +277,13 @@ class OrbService : Service() {
         orb = orbView
         windowManager.addView(container, params)
         approvalWatcher.start()
+        if (!receiverRegistered) {
+            registerReceiver(screenReceiver, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            })
+            receiverRegistered = true
+        }
         applySide()
         setOrbState(if (OrbPrefs.isRegistered(this)) OrbState.IDLE else OrbState.LOCKED)
     }
@@ -317,9 +329,6 @@ class OrbService : Service() {
             visibility = if (assistLine.isEmpty()) View.GONE else View.VISIBLE
         }
         p.addView(assistView, widthMatch().apply { bottomMargin = dp(8) })
-        approvalBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        p.addView(approvalBox, widthMatch())
-        renderApprovals()
         statusText = TextView(this).apply {
             setTextColor(0xFFBFD0F0.toInt())
             textSize = 13f
@@ -337,7 +346,7 @@ class OrbService : Service() {
             collapse()
             onOrbTap()
         }
-        "approvals" -> actionButton("Review approvals", primary = true) { openApp() }
+        "approvals" -> actionButton("Open Ultron", primary = true) { openApp() }
         "web" -> actionButton("Open web chat") { openWeb() }
         else -> actionButton("Hide orb") {
             OrbPrefs.setOrbEnabled(this@OrbService, false)
@@ -359,66 +368,6 @@ class OrbService : Service() {
         val alpha = OrbPrefs.panelOpacity(this@OrbService) * 255 / 100
         setColor((alpha shl 24) or 0x080C16)
         setStroke(dp(1), 0x553CC8FF)
-    }
-
-    /** Shows each action waiting for approval, with Approve and Cancel. Phone actions run in the app. */
-    private fun renderApprovals() {
-        val box = approvalBox ?: return
-        box.removeAllViews()
-        for (item in pendingApprovals) {
-            box.addView(TextView(this).apply {
-                text = item.label
-                setTextColor(0xFFFFB067.toInt())
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(0, dp(4), 0, dp(4))
-            }, widthMatch())
-            if (item.approvalId == null) {
-                box.addView(TextView(this).apply {
-                    text = "Phone actions run in the Ultron app. Open it to approve."
-                    setTextColor(0xFFBFD0F0.toInt())
-                    textSize = 12f
-                    setPadding(0, 0, 0, dp(6))
-                }, widthMatch())
-            } else {
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                row.addView(
-                    actionButton("Approve", primary = true) { decide(item, true) },
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(6)
-                        bottomMargin = dp(6)
-                    }
-                )
-                row.addView(
-                    actionButton("Cancel") { decide(item, false) },
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { bottomMargin = dp(6) }
-                )
-                box.addView(row, widthMatch())
-            }
-        }
-    }
-
-    /** Approves or cancels one chat action through the server, the same way the web app does. */
-    private fun decide(item: OrbApproval, approve: Boolean) {
-        val approvalId = item.approvalId ?: return
-        pendingApprovals.remove(item)
-        renderApprovals()
-        showAssist(if (approve) "Approving…" else "Cancelling…")
-        val passcode = OrbPrefs.assistPasscode(this)
-        net.execute {
-            try {
-                val message = UltronApi.decideChat(
-                    passcode, approvalId, item.tool, item.args, if (approve) "approve" else "reject"
-                )
-                main.post { showAssist(message) }
-            } catch (e: Exception) {
-                main.post {
-                    pendingApprovals.add(0, item)
-                    renderApprovals()
-                    showAssist("Could not ${if (approve) "approve" else "cancel"}: ${e.message ?: "network error"}")
-                }
-            }
-        }
     }
 
     private fun widthMatch() = LinearLayout.LayoutParams(
@@ -478,6 +427,28 @@ class OrbService : Service() {
         assistView?.apply {
             this.text = assistLine
             visibility = if (assistLine.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /**
+     * Unlock after an hour unused: greet the owner. If notification access is on, offer
+     * to read the notifications that arrived while away.
+     */
+    private fun onUnlock() {
+        val now = System.currentTimeMillis()
+        val lastOff = OrbPrefs.lastScreenOff(this)
+        if (lastOff <= 0L || now - lastOff < IDLE_MS || !OrbPrefs.greetingOn(this)) return
+        if (!NotificationReader.hasAccess(this)) {
+            assistant.speakNow("Hello, welcome back.")
+            return
+        }
+        assistant.askQuestion("Hello, welcome back! Do you want updates on your notifications?") { answer ->
+            if (NotificationReader.isYes(answer)) {
+                assistant.speakNow(NotificationReader.spokenSummary())
+            } else {
+                NotificationReader.clear()
+                assistant.speakNow("Okay.")
+            }
         }
     }
 
@@ -652,7 +623,8 @@ class OrbService : Service() {
     override fun onDestroy() {
         approvalWatcher.stop()
         assistant.release()
-        net.shutdownNow()
+        if (receiverRegistered) runCatching { unregisterReceiver(screenReceiver) }
+        receiverRegistered = false
         revert?.let { main.removeCallbacks(it) }
         root?.let { runCatching { windowManager.removeView(it) } }
         root = null
@@ -660,7 +632,6 @@ class OrbService : Service() {
         panel = null
         statusText = null
         assistView = null
-        approvalBox = null
         super.onDestroy()
     }
 }

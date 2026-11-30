@@ -5,7 +5,7 @@ const ticks=[...Array(72)].map((_,i)=>i);
 const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
 const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
 const CATS=[["General","#3CC8FF"],["Channel","#FF7A1A"],["Calendar","#FFB067"],["Device","#9B7BFF"],["Memory","#2ECC71"]];
-const MENU_LABEL={ask:"Ask Ultron (voice)",approvals:"Review approvals",web:"Open web chat",hide:"Hide orb"};
+const MENU_LABEL={ask:"Ask Ultron (voice)",approvals:"Open Ultron",web:"Open web chat",hide:"Hide orb"};
 const MENU_ICON={ask:"🎙",approvals:"✅",web:"🌐",hide:"⏻"};
 const catColor=c=>(CATS.find(x=>x[0]===c)||CATS[0])[1];
 /** Sorts a command into a category by its words. Used for the history grouping only. */
@@ -33,7 +33,7 @@ function Card({title,action,children}){
 
 export default function Home(){
   const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
-  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]),[wake,setWake]=useState(false);
+  const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
   const [name,setName]=useState(""),[nameIn,setNameIn]=useState("");
   const [dash,setDash]=useState({loading:false,google:null,channel:"",videos:[],events:[],error:""});
@@ -45,8 +45,8 @@ export default function Home(){
 
   // ---- storage (browser convenience; every access is guarded) ----
   const saveMems=m=>{setMems(m);try{localStorage.setItem("um",JSON.stringify(m))}catch{}};
-  function addHistory(q,reply,approvals){
-    const e={id:Date.now(),q,reply,cat:categorize(q),t:Date.now(),approvals};
+  function addHistory(q,reply,actions){
+    const e={id:Date.now(),q,reply,cat:categorize(q),t:Date.now(),actions};
     setHistory(h=>{const n=[e,...h].slice(0,200);try{localStorage.setItem("uh",JSON.stringify(n))}catch{}return n});
   }
   function clearHistory(){setHistory([]);hist.current=[];lastReply.current="";try{localStorage.removeItem("uh")}catch{}}
@@ -225,30 +225,14 @@ export default function Home(){
       hist.current=[...hist.current,{role:"user",text:q},{role:"model",text:d.reply}].slice(-40);
       lastReply.current=d.reply;
       setCap(d.reply);
-      if(d.approvals)setAppr(d.approvals.map((a,i)=>({...a,id:Date.now()+"-"+i})));
-      addHistory(q,d.reply,d.approvals?.length||0);
+      addHistory(q,d.reply,d.actions?.length||0);
+      // Actions run straight away, with no approval step.
+      for(const a of d.actions||[]){
+        runDevice(a.args).then(m=>setCap(c=>c+"\n"+m)).catch(e=>setCap(c=>c+"\nCould not do that: "+e.message));
+      }
       speak(d.reply);
     }catch(e){setCap("Error: "+e.message);setState("idle")}
   }
-  async function decide(a,yes){
-    const rest=appr.filter(x=>x.id!==a.id);setAppr(rest);
-    if(!yes){
-      setCap("Cancelled. Nothing was done.");
-      if(a.approvalId)fetch("/api/approve",{method:"POST",body:JSON.stringify({approvalId:a.approvalId,decision:"reject",passcode:pass})}).catch(()=>{});
-      return;
-    }
-    if(a.tool==="device_action"){
-      runDevice(a.args).then(m=>setCap(m)).catch(e=>{setCap("Error: "+e.message);setAppr(p=>[...p,a])});
-      return;
-    }
-    setState("thinking");
-    try{
-      const r=await fetch("/api/approve",{method:"POST",body:JSON.stringify({tool:a.tool,args:a.args,approvalId:a.approvalId,passcode:pass})});
-      const d=await r.json();if(!r.ok)throw new Error(d.error);
-      setCap(d.message);if(!rest.length)speak(d.message);else setState("idle");
-    }catch(e){setCap("Error: "+e.message);setState("idle");setAppr(p=>[...p,a])}
-  }
-  const editText=(id,t)=>setAppr(p=>p.map(x=>x.id===id?{...x,args:{...x.args,text:t}}:x));
   // Tapping the orb always interrupts speech first, then listens. Live text shows while you talk.
   function listen(){
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -364,24 +348,6 @@ export default function Home(){
     </form>
   );
 
-  const approvals=appr.map(a=><div key={a.id} className="ul-appr ul-fade">
-    {a.tool==="create_event"?<>
-      <b>Approval needed: add to calendar</b>
-      <div className="ul-appr-body"><b>{a.args?.title}</b><br/>{fmt(a.args?.start)} to {fmt(a.args?.end)}</div>
-    </>:a.tool==="device_action"?<>
-      <b>Approval needed: phone action</b>
-      <div className="ul-appr-body"><b>{a.label}</b></div>
-    </>:<>
-      <b>Approval needed: public reply</b>
-      <div className="ul-appr-body" style={{fontSize:14}}><b>{a.original?.author}:</b> {a.original?.text}</div>
-      <textarea className="ul-input" value={a.args.text} onChange={e=>editText(a.id,e.target.value)} rows={3}/>
-    </>}
-    <div className="ul-actions">
-      <button className="ul-chip primary" onClick={()=>decide(a,true)}>Approve</button>
-      <button className="ul-chip danger" onClick={()=>decide(a,false)}>Cancel</button>
-    </div>
-  </div>);
-
   const videosBody=dash.loading?<p className="ul-dim">Loading…</p>
     :dash.google===false?<div><p className="ul-dim">Connect your Google account to see your YouTube videos and calendar.</p><div className="ul-actions"><button className="ul-chip primary" onClick={connectGoogle}>Connect Google</button></div></div>
     :dash.error?<p className="ul-dim">{dash.error}</p>
@@ -453,8 +419,6 @@ input,button,textarea{font:inherit}
 .ul-composer{display:flex;gap:8px;width:100%;max-width:560px}
 .ul-input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(255,255,255,.14);padding:11px 13px;background:rgba(8,12,24,.65);color:#EEF3FF;outline:none;transition:border-color .2s,box-shadow .2s}
 .ul-input:focus{border-color:rgba(60,200,255,.6);box-shadow:0 0 0 3px rgba(60,200,255,.15)}
-.ul-appr{width:100%;max-width:560px;box-sizing:border-box;border:1px solid rgba(255,122,26,.6);background:rgba(20,26,46,.9);border-radius:18px;padding:14px}
-.ul-appr-body{margin:8px 0}
 .ul-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .ul-msg{padding:12px 0;border-top:1px solid rgba(255,255,255,.06)}
 .ul-q{display:flex;justify-content:space-between;gap:8px;font-weight:700;flex-wrap:wrap}
@@ -504,15 +468,12 @@ input,button,textarea{font:inherit}
       <span style={{flex:1}}/>
       <div className="ul-rel">
         <button className="ul-icon" aria-label="Notifications" onClick={()=>setMenu(menu==="notif"?"":"notif")}>
-          🔔{appr.length>0&&<i className="ul-dot">{appr.length}</i>}
+          🔔
         </button>
         {menu==="notif"&&<div className="ul-pop ul-fade">
-          <h4>Waiting for you</h4>
-          {appr.length?appr.map(a=><div key={a.id} className="ul-pop-row"><span>{a.tool==="create_event"?a.args?.title:a.tool==="device_action"?a.label:"Public reply"}</span><button className="ul-chip" onClick={()=>{setMenu("");setView("home")}}>Review</button></div>)
-            :<p className="ul-dim">Nothing is waiting for approval.</p>}
-          <h4 style={{marginTop:12}}>Recent approvals</h4>
-          {history.filter(h=>h.approvals).slice(0,5).map(h=><div key={h.id} className="ul-pop-row"><span>{h.q}</span><span className="ul-hint">{ago(h.t)}</span></div>)}
-          {!history.some(h=>h.approvals)&&<p className="ul-dim">Actions that need approval appear here.</p>}
+          <h4>Recent actions</h4>
+          {history.filter(h=>h.actions).slice(0,5).map(h=><div key={h.id} className="ul-pop-row"><span>{h.q}</span><span className="ul-hint">{ago(h.t)}</span></div>)}
+          {!history.some(h=>h.actions)&&<p className="ul-dim">Actions Ultron runs for you appear here.</p>}
         </div>}
       </div>
       <div className="ul-rel">
@@ -563,7 +524,6 @@ input,button,textarea{font:inherit}
           </div>
           <div className="ul-state">{stateLabel}</div>
           <div className="ul-cap">{cap}</div>
-          {approvals}
           <div className="ul-chips">
             {chips.map(([l,q])=><button key={l} className="ul-chip" onClick={()=>ask(q)}>{l}</button>)}
           </div>
@@ -603,7 +563,6 @@ input,button,textarea{font:inherit}
             <div className="ul-a"><p>{h.reply}</p><button className="ul-chip" onClick={()=>speak(h.reply)}>🔊 Replay</button></div>
           </div>):<p className="ul-dim">No conversation{filter?` in ${filter} yet`:" yet"}. Ask Ultron something below.</p>}
         </Card>
-        {approvals}
         {composer}
       </div>}
 
@@ -691,7 +650,7 @@ input,button,textarea{font:inherit}
               <button className="ul-chip danger" onClick={()=>window.UltronSpeech?.forgetVoice()}>Forget my voice</button>
             </div>
             {vmsg&&<p className="ul-hint" style={{fontSize:13,marginTop:8}}>{vmsg}</p>}
-            <p className="ul-hint">Stored only on this phone, as numbers and never as audio. Voice matching is approximate and never approves actions.</p>
+            <p className="ul-hint">Stored only on this phone, as numbers and never as audio. Voice matching is approximate and never runs actions.</p>
           </>}
         </Card>
 
@@ -710,14 +669,17 @@ input,button,textarea{font:inherit}
           <Row icon="🧲" title="Snap to edges" hint="Moves the orb to the nearest screen edge after a drag.">
             <Toggle on={nat.snapEdges} label="Snap to edges" onChange={v=>{window.UltronNative?.setSnapEdges?.(v);refreshNative()}}/>
           </Row>
-          <Row icon="🔔" title="Approval alerts" hint="A notification when an action is waiting for approval.">
-            <Toggle on={nat.approvalAlerts} label="Approval alerts" onChange={v=>{window.UltronNative?.setApprovalAlerts?.(v);refreshNative()}}/>
-          </Row>
           <Row icon="✨" title="Orb animations" hint="Breathing and pulse on the floating orb.">
             <Toggle on={nat.orbAnimations} label="Orb animations" onChange={v=>{window.UltronNative?.setOrbAnimations?.(v);refreshNative()}}/>
           </Row>
           <Row icon="↺" title="Reset orb position" hint="Puts the orb back in its default place.">
             <button className="ul-chip" onClick={resetOrb}>Reset</button>
+          </Row>
+          <Row icon="👋" title="Unlock greeting" hint="After an hour unused, Ultron greets you on unlock and offers your notifications.">
+            <Toggle on={nat.greeting} label="Unlock greeting" onChange={v=>{window.UltronNative?.setGreeting?.(v);refreshNative()}}/>
+          </Row>
+          <Row icon="🔔" title="Notification access" hint={nat.notificationAccess?"Allowed. Ultron can read your notifications.":"Not allowed. Allow it to hear your notifications."}>
+            <button className="ul-chip" onClick={()=>window.UltronNative?.openNotificationAccess?.()}>{nat.notificationAccess?"Manage":"Allow"}</button>
           </Row>
           <Row icon="🛡" title="Device" hint={nat.registered?`Registered. Last unlock: ${nat.lastUnlock}.`:"Not registered yet. Register from the app's main screen."}>
             <span className="ul-tag">{nat.registered?"Trusted":"Not set up"}</span>

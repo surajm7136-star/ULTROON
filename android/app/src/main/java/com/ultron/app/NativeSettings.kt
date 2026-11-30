@@ -1,5 +1,6 @@
 package com.ultron.app
 
+import android.content.Intent
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
@@ -23,6 +24,8 @@ class NativeSettings(private val activity: MainActivity) {
             .put("orbAnimations", OrbPrefs.orbAnimations(c))
             .put("orbOpacity", OrbPrefs.orbOpacity(c))
             .put("panelOpacity", OrbPrefs.panelOpacity(c))
+            .put("greeting", OrbPrefs.greetingOn(c))
+            .put("notificationAccess", NotificationReader.hasAccess(c))
             .put("registered", OrbPrefs.isRegistered(c))
             .put("lastUnlock", OrbPrefs.lastUnlockText(c))
             .toString()
@@ -107,6 +110,20 @@ class NativeSettings(private val activity: MainActivity) {
     @JavascriptInterface
     fun setAssistant(passcode: String, memoriesJson: String, voiceKind: String, voiceId: String) {
         OrbPrefs.setAssistConfig(activity, passcode, memoriesJson, voiceKind, voiceId)
+    }
+
+    /** Unlock greeting: Ultron greets the owner after an hour unused, and offers notification updates. */
+    @JavascriptInterface
+    fun setGreeting(on: Boolean) {
+        OrbPrefs.setGreeting(activity, on)
+    }
+
+    /** Opens the system page where notification access is allowed for Ultron. */
+    @JavascriptInterface
+    fun openNotificationAccess() {
+        activity.startActivity(
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     @JavascriptInterface

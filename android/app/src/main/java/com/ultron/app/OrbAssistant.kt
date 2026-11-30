@@ -14,8 +14,6 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -30,29 +28,6 @@ import java.util.concurrent.Executors
  * Everything here runs inside the orb service, so it keeps working over other apps.
  * All state is touched on the main thread; network calls run on a worker thread.
  */
-/**
- * An action Ultron needs approval for. [approvalId] is null for phone actions, which only the
- * web app can run.
- */
-data class OrbApproval(val approvalId: String?, val tool: String, val args: JSONObject?, val label: String)
-
-private fun parseApprovals(arr: JSONArray?): List<OrbApproval> {
-    if (arr == null) return emptyList()
-    return List(arr.length()) { i ->
-        val o = arr.getJSONObject(i)
-        val tool = o.optString("tool")
-        val args = o.optJSONObject("args")
-        val label = o.optString("label").ifBlank {
-            when (tool) {
-                "create_event" -> "Add to calendar: " + (args?.optString("title") ?: "event")
-                "reply_comment" -> "Reply to " + (o.optJSONObject("original")?.optString("author") ?: "a comment")
-                else -> "Phone action"
-            }
-        }
-        OrbApproval(o.optString("approvalId").ifBlank { null }, tool, args, label)
-    }
-}
-
 class OrbAssistant(private val ctx: Context, private val listener: Listener) {
 
     interface Listener {
@@ -60,7 +35,6 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
         fun onHeard(text: String)
         fun onReply(text: String)
         fun onMessage(text: String)
-        fun onApprovals(items: List<OrbApproval>)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -74,6 +48,8 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
     private val ttsWaiters = ArrayList<() -> Unit>()
     private var player: MediaPlayer? = null
     private val history = ArrayList<Pair<String, String>>()
+    private var answerHandler: ((String) -> Unit)? = null
+    private var afterSpeech: (() -> Unit)? = null
 
     fun hasMicPermission() =
         ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -93,7 +69,7 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
     }
 
     private fun startListening() {
-        stopAnswering()
+        silence()
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
             listener.onMessage("Speech recognition isn't available on this phone.")
             return
@@ -115,17 +91,25 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
             override fun onResults(results: Bundle?) {
                 finishListening()
                 val text = bestOf(results)
+                val handler = answerHandler
+                answerHandler = null
                 if (text.isEmpty()) {
-                    listener.onMessage("I didn't catch that. Tap the orb and try again.")
+                    if (handler == null) listener.onMessage("I didn't catch that. Tap the orb and try again.")
                     idle()
                 } else {
                     listener.onHeard(text)
-                    ask(text)
+                    if (handler != null) {
+                        busy = false
+                        handler(text)
+                    } else {
+                        ask(text)
+                    }
                 }
             }
 
             override fun onError(error: Int) {
                 finishListening()
+                answerHandler = null
                 listener.onMessage(errorText(error))
                 idle()
             }
@@ -179,14 +163,14 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
             try {
                 val res = UltronApi.chat(passcode, text, memories, past)
                 val reply = res.optString("reply").ifBlank { "I have no answer for that." }
-                val items = parseApprovals(res.optJSONArray("approvals"))
+                val actions = res.optJSONArray("actions")?.length() ?: 0
                 main.post {
                     if (gen != generation) return@post
                     history.add("user" to text)
                     history.add("model" to reply)
                     while (history.size > 40) history.removeAt(0)
                     listener.onReply(reply)
-                    if (items.isNotEmpty()) listener.onApprovals(items)
+                    if (actions > 0) listener.onMessage("Phone actions are not on the orb yet. Ask Ultron in the app to run them.")
                     speak(reply, gen)
                 }
             } catch (e: Exception) {
@@ -306,16 +290,47 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
         }
     }
 
-    /** Stops speech and drops any reply still on its way. */
-    fun stopAnswering() {
+    /** Stops speech and any reply on its way. Keeps a pending question. */
+    private fun silence() {
         generation++
         releasePlayer()
         tts?.stop()
         busy = false
     }
 
+    /** Stops speech and drops any reply or pending question. */
+    fun stopAnswering() {
+        silence()
+        afterSpeech = null
+        answerHandler = null
+    }
+
+    /** Speaks [text] now, replacing anything being said. */
+    fun speakNow(text: String) {
+        stopAnswering()
+        busy = true
+        speak(text, ++generation)
+    }
+
+    /**
+     * Speaks [question], then listens once for the owner's answer and passes it to [onAnswer].
+     * Used for the unlock greeting. Works even when the phone has no answer to give.
+     */
+    fun askQuestion(question: String, onAnswer: (String) -> Unit) {
+        speakNow(question)
+        if (!hasMicPermission()) return
+        answerHandler = onAnswer
+        afterSpeech = { startListening() }
+    }
+
     private fun idle() {
         busy = false
+        val next = afterSpeech
+        afterSpeech = null
+        if (next != null) {
+            next()
+            return
+        }
         listener.onStateChanged(OrbState.IDLE)
     }
 
