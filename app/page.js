@@ -17,7 +17,16 @@ export default function Home(){
       if(!r.ok)throw new Error("Voice "+r.status+": "+(await r.text()).slice(0,120));
       const a=new Audio(URL.createObjectURL(await r.blob()));audio.current=a;
       setState("speaking");a.onended=()=>setState("idle");await a.play();
-    }catch(e){setCap(t+"\n\n("+e.message+")");setState("idle")}
+    }catch(e){
+      // Cloud voice unavailable (quota, outage). Fall back to the phone's own voice in the app.
+      if(window.UltronSpeech?.speak){
+        window.__ultronTtsEnd=()=>setState("idle");
+        setState("speaking");
+        window.UltronSpeech.speak(t);
+        return;
+      }
+      setCap(t+"\n\n("+e.message+")");setState("idle")
+    }
   }
   async function ask(q){
     if(!q.trim())return;

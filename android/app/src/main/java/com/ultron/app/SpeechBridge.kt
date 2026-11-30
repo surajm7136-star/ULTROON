@@ -10,9 +10,12 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Gives the web page a speech recognizer. WebViews don't provide the browser speech API,
@@ -52,6 +55,62 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var ttsQueue: String? = null
+
+    /**
+     * Reads text aloud with the phone's own voice. The page uses this when the cloud voice
+     * is unavailable. The page's `window.__ultronTtsEnd` runs when speaking finishes.
+     */
+    @JavascriptInterface
+    fun speak(text: String) {
+        main.post { speakOnMain(text) }
+    }
+
+    @JavascriptInterface
+    fun stopSpeaking() {
+        main.post { tts?.stop() }
+    }
+
+    private fun speakOnMain(text: String) {
+        if (tts == null) {
+            ttsQueue = text
+            tts = TextToSpeech(ctx) { status ->
+                main.post {
+                    if (status != TextToSpeech.SUCCESS) {
+                        tts = null
+                        ttsQueue = null
+                        emitTtsEnd()
+                        return@post
+                    }
+                    ttsReady = true
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) = emitTtsEnd()
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) = emitTtsEnd()
+                        override fun onError(utteranceId: String?, errorCode: Int) = emitTtsEnd()
+                    })
+                    ttsQueue?.let { speakOnMain(it) }
+                    ttsQueue = null
+                }
+            }
+            return
+        }
+        if (!ttsReady) {
+            ttsQueue = text
+            return
+        }
+        tts?.setLanguage(Locale.US)
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ultron-reply")
+    }
+
+    private fun emitTtsEnd() {
+        main.post {
+            web.evaluateJavascript("window.__ultronTtsEnd && window.__ultronTtsEnd()", null)
+        }
+    }
 
     @JavascriptInterface
     fun start(lang: String) {
