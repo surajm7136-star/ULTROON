@@ -7,35 +7,72 @@ const chips=[["Daily briefing","Give me my daily briefing: today's events, how m
 export default function Home(){
   const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]),[wake,setWake]=useState(false);
-  const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef();
+  const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef(),lastReply=useRef("");
   useEffect(()=>{setPass(localStorage.getItem("up")||"");setWake(localStorage.getItem("uw")==="1");try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}},[]);
   const saveMems=m=>{setMems(m);localStorage.setItem("um",JSON.stringify(m))};
+  /** Stops every kind of voice output: cloud audio, the phone's voice, and the browser voice. */
+  function stopVoice(){
+    try{audio.current?.pause()}catch{}
+    try{window.UltronSpeech?.stopSpeaking?.()}catch{}
+    try{window.speechSynthesis?.cancel()}catch{}
+  }
+  /** Makes a reply sound natural when read aloud: no markdown, links or code blocks. */
+  function cleanForSpeech(t){
+    return String(t||"")
+      .replace(/```[\s\S]*?```/g," ")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g,"$1")
+      .replace(/https?:\/\/\S+/g,"")
+      .replace(/[*_`#>]+/g," ")
+      .replace(/\s+/g," ")
+      .trim()
+      .slice(0,800);
+  }
+  // Voice reply pipeline: cloud voice first, then the phone's voice, then the browser voice.
   async function speak(t){
+    stopVoice();
     if(muted){setState("idle");return}
+    const say=cleanForSpeech(t);
+    if(!say){setState("idle");return}
     try{
-      const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:t,passcode:pass})});
-      if(!r.ok)throw new Error("Voice "+r.status+": "+(await r.text()).slice(0,120));
+      const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:say,passcode:pass})});
+      if(!r.ok)throw new Error("cloud voice "+r.status);
       const a=new Audio(URL.createObjectURL(await r.blob()));audio.current=a;
       setState("speaking");a.onended=()=>setState("idle");await a.play();
     }catch(e){
-      // Cloud voice unavailable (quota, outage). Fall back to the phone's own voice in the app.
+      // Cloud voice unavailable (quota, outage, offline): use a fallback voice. The text is already on screen.
+      console.warn("Ultron voice fallback:",e.message);
       if(window.UltronSpeech?.speak){
         window.__ultronTtsEnd=()=>setState("idle");
         setState("speaking");
-        window.UltronSpeech.speak(t);
+        window.UltronSpeech.speak(say);
         return;
       }
-      setCap(t+"\n\n("+e.message+")");setState("idle")
+      if(window.speechSynthesis){
+        const u=new SpeechSynthesisUtterance(say);
+        u.lang="en-IN";
+        u.onend=()=>setState("idle");u.onerror=()=>setState("idle");
+        setState("speaking");window.speechSynthesis.speak(u);
+        return;
+      }
+      setState("idle");
     }
   }
   async function ask(q){
     if(!q.trim())return;
+    // Local command words are handled on the phone, without a server call.
+    const word=q.trim().toLowerCase().replace(/[.!?]+$/,"");
+    if(word==="stop"||word==="be quiet"||word==="silence"){stopVoice();setState("idle");setCap("Stopped.");return}
+    if(word==="repeat"||word==="repeat that"||word==="say that again"){
+      if(lastReply.current){setCap(lastReply.current);speak(lastReply.current)}else setCap("Nothing to repeat yet.");
+      return;
+    }
     if(!pass){setCap("Set your passcode in Settings first.");setShow(true);return}
     setState("thinking");setCap(q);setAppr([]);
     try{
       const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,memories:mems,history:hist.current,passcode:pass})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
       hist.current.push({role:"user",text:q},{role:"model",text:d.reply});
+      lastReply.current=d.reply;
       setCap(d.reply);if(d.approvals)setAppr(d.approvals.map((a,i)=>({...a,id:Date.now()+"-"+i})));
       speak(d.reply);
     }catch(e){setCap("Error: "+e.message);setState("idle")}
@@ -59,11 +96,36 @@ export default function Home(){
     }catch(e){setCap("Error: "+e.message);setState("idle");setAppr(p=>[...p,a])}
   }
   const editText=(id,t)=>setAppr(p=>p.map(x=>x.id===id?{...x,args:{...x.args,text:t}}:x));
+  // Tapping the orb always interrupts speech first, then listens. Live text shows while you talk.
   function listen(){
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){setCap("Voice input needs Chrome. Type instead.");return}
-    audio.current?.pause();const r=new SR();r.lang="en-IN";setState("listening");setCap("Listening…");
-    r.onresult=e=>askRef.current(e.results[0][0].transcript);r.onerror=()=>{setState("idle");setCap("Mic blocked. Allow it in Chrome settings.")};r.start();
+    stopVoice();
+    const r=new SR();r.lang="en-IN";r.interimResults=true;r.maxAlternatives=3;
+    let heard=false;
+    setState("listening");setCap("Listening…");
+    r.onresult=e=>{
+      const last=e.results[e.results.length-1];
+      const text=(last[0]?.transcript||"").trim();
+      if(!last.isFinal){if(text)setCap("“"+text+"”");return}
+      heard=true;
+      if(text)askRef.current(text);
+      else{setState("idle");setCap("I didn't catch that. Try again.")}
+    };
+    r.onerror=ev=>{
+      heard=true;
+      const msg={
+        "no-match":"I didn't catch that. Tap the orb and try again.",
+        "speech-timeout":"No speech heard. Tap the orb and try again.",
+        "network":"Speech service unreachable. Type instead.",
+        "not-allowed":"Mic blocked. Allow it in Chrome settings.",
+        "audio-capture":"No microphone found.",
+        "busy":"Mic is busy. Try again in a moment."
+      }[ev.error]||"Voice input stopped. Try again.";
+      setState("idle");setCap(msg);
+    };
+    r.onend=()=>{if(!heard)setState(s=>s==="listening"?"idle":s)};
+    try{r.start()}catch{setState("idle");setCap("Voice input couldn't start. Try again.")}
   }
   askRef.current=ask;listenRef.current=listen;
   function toggleWake(){const v=!wake;setWake(v);localStorage.setItem("uw",v?"1":"0")}
