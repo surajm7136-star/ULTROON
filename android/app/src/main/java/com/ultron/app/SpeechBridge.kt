@@ -12,11 +12,15 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Gives the web page a speech recognizer, a phone voice, and voice recognition.
@@ -25,7 +29,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * word work unchanged. Sends live partial text, picks the most confident of the alternatives,
  * and reports errors by name ("no-match", "network", "not-allowed", ...).
  *
- * Speech: `speak()` reads replies with the phone's own voice when the cloud voice is unavailable.
+ * Speech: `speak()` reads replies with the phone's own voice, or the voice the user picked in
+ * Settings. `voices()` lists the phone's English voices for that choice.
  *
  * Voice ID: `enrollSample()` records short samples of the owner's voice, `saveVoice()` keeps a
  * profile on this phone, and each recognition session reports whether the speaker matches it
@@ -66,41 +71,66 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var ttsQueue: String? = null
+    private val ttsWaiters = ArrayList<() -> Unit>()
 
     // Voice ID state. Samples are kept only until the profile is saved or forgotten.
     private val enrollSamples = CopyOnWriteArrayList<DoubleArray>()
     @Volatile private var live: VoiceId.Capture? = null
 
     /**
-     * Reads text aloud with the phone's own voice. The page uses this when the cloud voice
-     * is unavailable. The page's `window.__ultronTtsEnd` runs when speaking finishes.
+     * Reads text aloud with the phone's voice (or the one chosen in Settings). The page uses this
+     * when the cloud voice is unavailable or turned off. `window.__ultronTtsEnd` runs when done.
      */
     @JavascriptInterface
     fun speak(text: String) {
-        main.post { speakOnMain(text) }
+        main.post { ensureTts { speakNow(text) } }
     }
 
     /** Stops the phone voice at once. Does not fire the end callback (the page resets itself). */
     @JavascriptInterface
     fun stopSpeaking() {
         main.post {
-            ttsQueue = null
+            ttsWaiters.clear()
             tts?.stop()
         }
     }
 
-    private fun speakOnMain(text: String) {
-        if (tts == null) {
-            ttsQueue = text
-            tts = TextToSpeech(ctx) { status ->
-                main.post {
-                    if (status != TextToSpeech.SUCCESS) {
-                        tts = null
-                        ttsQueue = null
-                        emitTtsEnd()
-                        return@post
-                    }
+    /** The phone's English voices as JSON `[{"name","label"}]`. Waits up to 4 s for the engine. */
+    @JavascriptInterface
+    fun voices(): String {
+        val latch = CountDownLatch(1)
+        main.post { ensureTts { latch.countDown() } }
+        latch.await(4, TimeUnit.SECONDS)
+        val engine = tts
+        if (engine == null || !ttsReady) return "[]"
+        val all: Set<Voice> = engine.voices ?: emptySet()
+        val arr = JSONArray()
+        all.filter { it.locale.language == "en" }
+            .sortedBy { it.name }
+            .forEach { v ->
+                val network = if (v.isNetworkConnectionRequired) "online" else "offline"
+                arr.put(JSONObject().put("name", v.name).put("label", "${v.locale.toLanguageTag()} · $network"))
+            }
+        return arr.toString()
+    }
+
+    /** Sets the phone voice used for replies. An empty name returns to the default. */
+    @JavascriptInterface
+    fun setPhoneVoice(name: String) {
+        OrbPrefs.setPhoneVoice(ctx, name.take(120))
+    }
+
+    /** Makes sure the phone's speech engine is ready, then runs [then] on the main thread. */
+    private fun ensureTts(then: () -> Unit) {
+        if (ttsReady && tts != null) {
+            then()
+            return
+        }
+        ttsWaiters.add(then)
+        if (tts != null) return // already starting up
+        tts = TextToSpeech(ctx) { status ->
+            main.post {
+                if (status == TextToSpeech.SUCCESS) {
                     ttsReady = true
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
@@ -109,21 +139,33 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
                         override fun onError(utteranceId: String?) = emitTtsEnd()
                         override fun onError(utteranceId: String?, errorCode: Int) = emitTtsEnd()
                     })
-                    ttsQueue?.let { speakOnMain(it) }
-                    ttsQueue = null
+                } else {
+                    tts = null
                 }
+                val waiting = ttsWaiters.toList()
+                ttsWaiters.clear()
+                waiting.forEach { it() }
             }
+        }
+    }
+
+    private fun speakNow(text: String) {
+        val engine = tts
+        if (engine == null || !ttsReady) {
+            emitTtsEnd()
             return
         }
-        if (!ttsReady) {
-            ttsQueue = text
-            return
+        val chosen = OrbPrefs.phoneVoice(ctx)
+        val voice = if (chosen.isNotEmpty()) engine.voices?.firstOrNull { it.name == chosen } else null
+        if (voice != null) {
+            engine.setVoice(voice)
+        } else {
+            // Prefer an Indian English voice when the phone has one; otherwise US English.
+            val indian = Locale.forLanguageTag("en-IN")
+            val available = engine.isLanguageAvailable(indian)
+            engine.setLanguage(if (available >= TextToSpeech.LANG_AVAILABLE) indian else Locale.US)
         }
-        // Prefer an Indian English voice when the phone has one; otherwise US English.
-        val indian = Locale.forLanguageTag("en-IN")
-        val available = tts?.isLanguageAvailable(indian) ?: TextToSpeech.LANG_NOT_SUPPORTED
-        tts?.setLanguage(if (available >= TextToSpeech.LANG_AVAILABLE) indian else Locale.US)
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ultron-reply")
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ultron-reply")
     }
 
     private fun emitTtsEnd() {

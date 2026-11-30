@@ -44,7 +44,8 @@ enum class OrbState(val label: String, val color: Int) {
 
 /**
  * Foreground service that draws the floating orb over other apps.
- * Drag to move (position is saved and snapped to the nearest edge); tap to expand the panel.
+ * Drag to move (position is saved and snapped to the nearest edge).
+ * A single tap wakes Ultron and starts listening. Holding the orb opens its menu.
  */
 class OrbService : Service() {
 
@@ -52,11 +53,15 @@ class OrbService : Service() {
         const val ACTION_START = "com.ultron.app.orb.START"
         const val ACTION_STOP = "com.ultron.app.orb.STOP"
         const val ACTION_STATE = "com.ultron.app.orb.STATE"
+        const val ACTION_REFRESH = "com.ultron.app.orb.REFRESH"
         const val EXTRA_STATE = "state"
+        /** Extra on the intent that opens the app: start listening once it is unlocked. */
+        const val WAKE_EXTRA = "ultron_wake"
         private const val CHANNEL_ID = "ultron_orb"
         private const val NOTIFICATION_ID = 42
         private const val ORB_DP = 96
         private const val PANEL_DP = 260
+        private const val HOLD_MS = 450L
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, OrbService::class.java).setAction(ACTION_START))
@@ -77,6 +82,16 @@ class OrbService : Service() {
                 )
             } catch (e: Exception) {
                 // The service may be unavailable in the background. The next app open refreshes it.
+            }
+        }
+
+        /** Re-applies opacity and menu settings to a running orb. Does nothing if the orb is off. */
+        fun refresh(ctx: Context) {
+            if (!OrbPrefs.isOrbEnabled(ctx)) return
+            try {
+                ctx.startService(Intent(ctx, OrbService::class.java).setAction(ACTION_REFRESH))
+            } catch (e: Exception) {
+                // Applied the next time the orb starts.
             }
         }
     }
@@ -107,6 +122,10 @@ class OrbService : Service() {
                 val name = intent.getStringExtra(EXTRA_STATE) ?: ""
                 val next = runCatching { OrbState.valueOf(name) }.getOrDefault(OrbState.IDLE)
                 if (root != null) setOrbState(next)
+                return START_STICKY
+            }
+            ACTION_REFRESH -> {
+                if (root != null) applyPrefs() else stopSelf()
                 return START_STICKY
             }
         }
@@ -142,7 +161,7 @@ class OrbService : Service() {
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Ultron is floating")
-            .setContentText("Tap the orb for status and quick actions.")
+            .setContentText("Tap the orb to talk to Ultron. Hold it for the menu.")
             .setContentIntent(open)
             .addAction(0, "Hide orb", hide)
             .setOngoing(true)
@@ -197,21 +216,6 @@ class OrbService : Service() {
         }
 
         // Menu panel in the Ultron dashboard style: dark glass, orange and cyan accents.
-        val heading = TextView(this).apply {
-            text = "ULTRON"
-            setTextColor(0xFFFF7A1A.toInt())
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.14f
-            setPadding(0, 0, 0, dp(6))
-        }
-
-        statusText = TextView(this).apply {
-            setTextColor(0xFFBFD0F0.toInt())
-            textSize = 13f
-            setPadding(0, 0, 0, dp(8))
-        }
-
         val popupPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -221,30 +225,68 @@ class OrbService : Service() {
                 setStroke(dp(1), 0x553CC8FF)
             }
             visibility = View.GONE
-            addView(heading, widthMatch())
-            addView(statusText, widthMatch())
-            addView(actionButton("Review approvals", primary = true) { openApp() }, widthMatch())
-            addView(actionButton("Open web chat") { openWeb() }, widthMatch())
-            addView(actionButton("Hide orb") {
-                OrbPrefs.setOrbEnabled(this@OrbService, false)
-                stopSelf()
-            }, widthMatch())
         }
+        panel = popupPanel
+        populateMenu()
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
+            alpha = OrbPrefs.orbOpacity(this@OrbService) / 100f
             addView(orbView, LinearLayout.LayoutParams(dp(ORB_DP), dp(ORB_DP)))
             addView(popupPanel, LinearLayout.LayoutParams(dp(PANEL_DP), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         root = container
         orb = orbView
-        panel = popupPanel
         windowManager.addView(container, params)
         approvalWatcher.start()
         applySide()
         setOrbState(if (OrbPrefs.isRegistered(this)) OrbState.IDLE else OrbState.LOCKED)
+    }
+
+    /** Builds the menu rows from the saved layout: only the items that are switched on, in order. */
+    private fun populateMenu() {
+        val p = panel ?: return
+        p.removeAllViews()
+        p.addView(TextView(this).apply {
+            text = "ULTRON"
+            setTextColor(0xFFFF7A1A.toInt())
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.14f
+            setPadding(0, 0, 0, dp(6))
+        }, widthMatch())
+        statusText = TextView(this).apply {
+            setTextColor(0xFFBFD0F0.toInt())
+            textSize = 13f
+            setPadding(0, 0, 0, dp(8))
+        }
+        p.addView(statusText, widthMatch())
+        refreshStatus()
+        for ((id, on) in OrbPrefs.menuItems(this)) {
+            if (on) p.addView(menuButton(id), widthMatch())
+        }
+    }
+
+    private fun menuButton(id: String): Button = when (id) {
+        "ask" -> actionButton("Ask Ultron") {
+            wakeUltron()
+            collapse()
+        }
+        "approvals" -> actionButton("Review approvals", primary = true) { openApp() }
+        "web" -> actionButton("Open web chat") { openWeb() }
+        else -> actionButton("Hide orb") {
+            OrbPrefs.setOrbEnabled(this@OrbService, false)
+            stopSelf()
+        }
+    }
+
+    /** Applies saved opacity and menu layout to the running orb. */
+    private fun applyPrefs() {
+        root?.alpha = OrbPrefs.orbOpacity(this) / 100f
+        populateMenu()
+        if (expanded) relayout()
     }
 
     private fun widthMatch() = LinearLayout.LayoutParams(
@@ -269,6 +311,7 @@ class OrbService : Service() {
         setOnClickListener { onClick() }
     }
 
+    /** Opens the app to the approvals and home screen. */
     private fun openApp() {
         startActivity(
             Intent(this, MainActivity::class.java)
@@ -284,7 +327,16 @@ class OrbService : Service() {
         collapse()
     }
 
-    // ---- drag, snap, expand/collapse ----
+    /** A single tap: open the app, which unlocks as usual and then starts listening. */
+    private fun wakeUltron() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(WAKE_EXTRA, true)
+        )
+    }
+
+    // ---- drag, snap, tap and hold ----
 
     private inner class DragListener : View.OnTouchListener {
         private var startX = 0
@@ -292,6 +344,13 @@ class OrbService : Service() {
         private var touchX = 0f
         private var touchY = 0f
         private var moved = false
+        private var held = false
+
+        /** Holding the orb still opens or closes the menu. */
+        private val holdForMenu = Runnable {
+            held = true
+            toggle()
+        }
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             val lp = overlayParams ?: return false
@@ -302,11 +361,16 @@ class OrbService : Service() {
                     touchX = e.rawX
                     touchY = e.rawY
                     moved = false
+                    held = false
+                    main.postDelayed(holdForMenu, HOLD_MS)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - touchX
                     val dy = e.rawY - touchY
-                    if (!moved && (abs(dx) > dragSlop || abs(dy) > dragSlop)) moved = true
+                    if (!moved && (abs(dx) > dragSlop || abs(dy) > dragSlop)) {
+                        moved = true
+                        main.removeCallbacks(holdForMenu)
+                    }
                     if (moved) {
                         lp.x = startX + dx.toInt()
                         lp.y = (startY + dy.toInt()).coerceIn(0, max(0, screenHeight() - dp(ORB_DP)))
@@ -314,9 +378,16 @@ class OrbService : Service() {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) snapToEdge() else toggle()
+                    main.removeCallbacks(holdForMenu)
+                    when {
+                        moved -> snapToEdge()
+                        !held -> wakeUltron()
+                    }
                 }
-                MotionEvent.ACTION_CANCEL -> moved = false
+                MotionEvent.ACTION_CANCEL -> {
+                    main.removeCallbacks(holdForMenu)
+                    moved = false
+                }
             }
             return true
         }

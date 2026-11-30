@@ -2,6 +2,7 @@ package com.ultron.app
 
 import android.provider.Settings
 import android.webkit.JavascriptInterface
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -20,6 +21,7 @@ class NativeSettings(private val activity: MainActivity) {
             .put("snapEdges", OrbPrefs.snapEdges(c))
             .put("approvalAlerts", OrbPrefs.approvalAlerts(c))
             .put("orbAnimations", OrbPrefs.orbAnimations(c))
+            .put("orbOpacity", OrbPrefs.orbOpacity(c))
             .put("registered", OrbPrefs.isRegistered(c))
             .put("lastUnlock", OrbPrefs.lastUnlockText(c))
             .toString()
@@ -44,6 +46,47 @@ class NativeSettings(private val activity: MainActivity) {
     @JavascriptInterface
     fun setOrbAnimations(on: Boolean) {
         OrbPrefs.setOrbAnimations(activity, on)
+        OrbService.refresh(activity)
+    }
+
+    /** Orb transparency, 30 to 100 percent. Applies at once. */
+    @JavascriptInterface
+    fun setOrbOpacity(percent: Int) {
+        OrbPrefs.setOrbOpacity(activity, percent)
+        OrbService.refresh(activity)
+    }
+
+    /** The floating orb menu as JSON: `[{"id":"ask","on":true}, ...]` in display order. */
+    @JavascriptInterface
+    fun menu(): String {
+        val arr = JSONArray()
+        OrbPrefs.menuItems(activity).forEach { (id, on) ->
+            arr.put(JSONObject().put("id", id).put("on", on))
+        }
+        return arr.toString()
+    }
+
+    /** Saves the floating orb menu from JSON in the same shape as [menu]. */
+    @JavascriptInterface
+    fun setMenu(json: String) {
+        val items = mutableListOf<Pair<String, Boolean>>()
+        try {
+            val arr = JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                items.add(o.getString("id") to o.optBoolean("on", true))
+            }
+        } catch (e: Exception) {
+            return
+        }
+        OrbPrefs.setMenuItems(activity, items)
+        OrbService.refresh(activity)
+    }
+
+    @JavascriptInterface
+    fun resetMenu() {
+        OrbPrefs.resetMenu(activity)
+        OrbService.refresh(activity)
     }
 
     /** Moves the orb back to its default place. It takes effect the next time the orb starts. */

@@ -64,6 +64,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var approvalList: LinearLayout
 
     private var unlocked = false
+    // Set when the floating orb was tapped: start listening once the app is unlocked and showing.
+    private var pendingWake = false
     private var promptShowing = false
     private var approvals: List<Approval> = emptyList()
 
@@ -72,6 +74,22 @@ class MainActivity : AppCompatActivity() {
         // Blocks screenshots and screen recording of approval details.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(buildUi())
+        pendingWake = intent?.getBooleanExtra(OrbService.WAKE_EXTRA, false) == true
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(OrbService.WAKE_EXTRA, false)) {
+            pendingWake = true
+            if (unlocked) wakeWeb()
+        }
+    }
+
+    /** Tells the web page to start listening, as if the mic button was tapped. */
+    private fun wakeWeb() {
+        pendingWake = false
+        if (!::web.isInitialized) return
+        web.postDelayed({ web.evaluateJavascript("window.__ultronListen && window.__ultronListen()", null) }, 700L)
     }
 
     override fun onResume() {
@@ -131,6 +149,7 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
         ensureOrbRunning()
         showWeb(true)
+        if (pendingWake) wakeWeb()
     }
 
     private fun ensureOrbRunning() {

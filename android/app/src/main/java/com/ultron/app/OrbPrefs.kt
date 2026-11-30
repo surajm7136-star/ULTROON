@@ -56,6 +56,39 @@ object OrbPrefs {
 
     fun resetOrbPosition(c: Context) { setPosition(c, 0, 200) }
 
+    /** Floating orb opacity in percent, 30 to 100. Default 100. */
+    fun orbOpacity(c: Context) = prefs(c).getInt("orb_opacity", 100).coerceIn(30, 100)
+    fun setOrbOpacity(c: Context, percent: Int) { prefs(c).edit().putInt("orb_opacity", percent.coerceIn(30, 100)).apply() }
+
+    /** Menu item ids in display order. "hide" is always present and always on. */
+    val MENU_IDS = listOf("ask", "approvals", "web", "hide")
+
+    /** The orb menu, in order, each item with on/off. */
+    fun menuItems(c: Context): List<Pair<String, Boolean>> {
+        val raw = prefs(c).getString("menu_items", null)
+        val parsed = raw?.split(",")
+            ?.map { it.split(":") }
+            ?.filter { it.size == 2 && it[0] in MENU_IDS }
+            ?.map { it[0] to (it[1] == "1") }
+            ?.distinctBy { it.first }
+            ?: emptyList()
+        val missing = MENU_IDS.filter { id -> parsed.none { it.first == id } }.map { it to true }
+        return (parsed + missing).map { if (it.first == "hide") "hide" to true else it }
+    }
+
+    fun setMenuItems(c: Context, items: List<Pair<String, Boolean>>) {
+        val clean = items.filter { it.first in MENU_IDS }
+            .distinctBy { it.first }
+            .map { if (it.first == "hide") "hide" to true else it }
+        prefs(c).edit().putString("menu_items", clean.joinToString(",") { "${it.first}:${if (it.second) 1 else 0}" }).apply()
+    }
+
+    fun resetMenu(c: Context) { prefs(c).edit().remove("menu_items").apply() }
+
+    /** Voice name chosen from the phone's voices. Empty means the phone's default for English. */
+    fun phoneVoice(c: Context): String = prefs(c).getString("phone_voice", "") ?: ""
+    fun setPhoneVoice(c: Context, name: String) { prefs(c).edit().putString("phone_voice", name).apply() }
+
     fun pendingCount(c: Context) = prefs(c).getInt("pending_count", 0)
 
     fun setPendingCount(c: Context, count: Int) {
