@@ -8,7 +8,25 @@ export default function Home(){
   const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[show,setShow]=useState(false),[muted,setMuted]=useState(false),[appr,setAppr]=useState([]),[wake,setWake]=useState(false);
   const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef(),lastReply=useRef("");
+  const [inApp,setInApp]=useState(false),[voice,setVoice]=useState({enrolled:false,name:"",samples:0}),[spk,setSpk]=useState(null),[vn,setVn]=useState(""),[vmsg,setVmsg]=useState("");
   useEffect(()=>{setPass(localStorage.getItem("up")||"");setWake(localStorage.getItem("uw")==="1");try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}},[]);
+  // Voice ID: the app reports the saved profile and each recognised speaker through this handler.
+  useEffect(()=>{
+    setInApp(!!window.UltronSpeech);
+    const refresh=()=>{try{const s=JSON.parse(window.UltronSpeech?.voiceStatus?.()||"{}");setVoice({enrolled:!!s.enrolled,name:s.name||"",samples:s.samples||0})}catch{}};
+    refresh();
+    window.__ultronVoice=(type,json)=>{
+      let d={};try{d=JSON.parse(json)}catch{}
+      if(type==="speaker")setSpk(d);
+      else if(type==="enroll"){
+        const why={"not-allowed":"Allow the microphone first.","mic-busy":"Microphone is busy. Try again in a moment.","too-quiet":"Too quiet. Speak clearly for about 4 seconds."};
+        setVmsg(d.ok?`Sample ${d.count} saved. ${d.count<3?"Record at least one more, then save.":"You can save your voice now."}`:(why[d.reason]||"Sample failed. Try again."));
+        refresh();
+      } else if(type==="saved"){setVmsg(d.ok?`Voice saved for ${d.name}.`:"Record at least 2 samples first.");refresh()}
+      else if(type==="forgotten"){setVmsg("Voice profile deleted.");setSpk(null);refresh()}
+    };
+    return()=>{delete window.__ultronVoice};
+  },[]);
   const saveMems=m=>{setMems(m);localStorage.setItem("um",JSON.stringify(m))};
   /** Stops every kind of voice output: cloud audio, the phone's voice, and the browser voice. */
   function stopVoice(){
@@ -155,6 +173,7 @@ export default function Home(){
     <div style={{display:"flex",alignItems:"center",padding:"14px 0"}}>
       <b style={{fontSize:22,letterSpacing:-1,background:"linear-gradient(90deg,#FF7A1A,#FFB067 35%,#3CC8FF)",WebkitBackgroundClip:"text",color:"transparent"}}>ULTRON</b>
       {wake&&<span style={{marginLeft:10,fontSize:12,color:"#9FB0D6"}}>👂 Say "Hey Ultron"</span>}
+      {inApp&&spk?.status==="ok"&&<span style={{marginLeft:10,fontSize:12,color:spk.match?"#3CC8FF":"#FFB067"}}>🎙 {spk.match?spk.name:"Unknown voice"}</span>}
       <span style={{flex:1}}/><button onClick={()=>setShow(!show)} style={btn}>⚙️</button>
     </div>
     {show&&<div style={{background:"#F7F8FC",color:"#0E1424",borderRadius:20,padding:16,marginBottom:12}}>
@@ -164,6 +183,16 @@ export default function Home(){
       <button style={{...btn,background:"#FF7A1A",marginTop:8}} onClick={()=>{if(mi.trim()){saveMems([...mems,mi.trim()]);setMi("")}}}>Add memory</button>
       <button style={{...btn,marginTop:8,marginLeft:8}} onClick={()=>setMuted(!muted)}>{muted?"🔇 Voice off":"🔊 Voice on"}</button>
       <button style={{...btn,marginTop:8,marginLeft:8,background:wake?"#FF7A1A":"#fff"}} onClick={toggleWake}>{wake?"👂 Wake word on":"👂 Wake word off"}</button>
+      <p><b>Voice profile</b></p>
+      {!inApp?<div style={{fontSize:13,color:"#5b6478"}}>Voice recognition works in the Ultron app.</div>:<>
+        <div style={{fontSize:13,color:"#5b6478",marginBottom:6}}>{voice.enrolled?`Saved for ${voice.name}. Ultron recognises this voice on this phone.`:"Not set up yet. Record 3 short samples, then save."}</div>
+        <input value={vn} onChange={e=>setVn(e.target.value)} placeholder="Your name" style={inp}/>
+        <button style={{...btn,marginTop:8}} onClick={()=>{setVmsg("Recording… speak normally for 4 seconds.");window.UltronSpeech.enrollSample()}}>🎙 Record sample ({voice.samples}/3)</button>
+        <button style={{...btn,marginTop:8,marginLeft:8,background:"#FF7A1A"}} disabled={voice.samples<2||!vn.trim()} onClick={()=>window.UltronSpeech.saveVoice(vn)}>Save voice</button>
+        <button style={{...btn,marginTop:8,marginLeft:8,color:"#DC2626"}} onClick={()=>window.UltronSpeech.forgetVoice()}>Forget my voice</button>
+        {vmsg&&<div style={{fontSize:13,marginTop:6}}>{vmsg}</div>}
+        <p style={{fontSize:12,color:"#5b6478"}}>Stored only on this phone, as numbers and never as audio. Voice matching is approximate and never approves actions. Approvals still need your fingerprint or face.</p>
+      </>}
     </div>}
     <div style={{display:"flex",justifyContent:"center"}}>
       <svg onClick={listen} viewBox="0 0 400 400" width="300" style={{maxWidth:"72vw",cursor:"pointer",filter:"drop-shadow(0 0 30px rgba(255,122,26,.4))"}}>

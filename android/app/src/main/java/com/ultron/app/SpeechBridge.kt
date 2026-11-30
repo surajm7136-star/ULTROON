@@ -16,15 +16,20 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Gives the web page a speech recognizer and a phone voice.
+ * Gives the web page a speech recognizer, a phone voice, and voice recognition.
  *
  * Recognition: exposed as `window.webkitSpeechRecognition`, so the page's mic button and wake
  * word work unchanged. Sends live partial text, picks the most confident of the alternatives,
  * and reports errors by name ("no-match", "network", "not-allowed", ...).
  *
  * Speech: `speak()` reads replies with the phone's own voice when the cloud voice is unavailable.
+ *
+ * Voice ID: `enrollSample()` records short samples of the owner's voice, `saveVoice()` keeps a
+ * profile on this phone, and each recognition session reports whether the speaker matches it
+ * through `window.__ultronVoice("speaker", json)`.
  */
 class SpeechBridge(private val ctx: Context, private val web: WebView) {
 
@@ -62,6 +67,10 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsQueue: String? = null
+
+    // Voice ID state. Samples are kept only until the profile is saved or forgotten.
+    private val enrollSamples = CopyOnWriteArrayList<DoubleArray>()
+    @Volatile private var live: VoiceId.Capture? = null
 
     /**
      * Reads text aloud with the phone's own voice. The page uses this when the cloud voice
@@ -135,7 +144,10 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
 
     @JavascriptInterface
     fun abort() {
-        main.post { recognizer?.cancel() }
+        main.post {
+            recognizer?.cancel()
+            cancelLive()
+        }
     }
 
     private fun startOnMain(lang: String) {
@@ -149,10 +161,12 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
             emit("end", "")
             return
         }
+        cancelLive()
         recognizer?.destroy()
         val rec = SpeechRecognizer.createSpeechRecognizer(ctx)
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
+                finishLive()
                 val text = bestOf(results)
                 if (text.isNotEmpty()) emit("result", text)
                 emit("end", "")
@@ -164,15 +178,19 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
             }
 
             override fun onError(error: Int) {
+                finishLive()
                 emit("error", errorName(error))
                 emit("end", "")
+            }
+
+            override fun onEndOfSpeech() {
+                finishLive()
             }
 
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -185,7 +203,102 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
         recognizer = rec
+        // Only when a voice profile exists: record alongside the recognizer for the speaker check.
+        live = if (VoiceId.load(ctx) != null) VoiceId.Capture(15000).takeIf { it.start() } else null
         rec.startListening(intent)
+    }
+
+    /** Stops the speaker recording and reports who it sounds like. Runs off the main thread. */
+    private fun finishLive() {
+        val cap = live ?: return
+        live = null
+        Thread {
+            val result = try {
+                VoiceId.identify(ctx, cap.stop())
+            } catch (e: Exception) {
+                JSONObject().put("status", "unclear")
+            }
+            emitVoice("speaker", result.toString())
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** Stops the speaker recording without reporting, when the session is cancelled. */
+    private fun cancelLive() {
+        val cap = live ?: return
+        live = null
+        Thread { cap.stop() }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    // ---- voice ID: enrol, save, forget ----
+
+    /** Returns `{"enrolled":bool,"name":"...","samples":n}` for the settings screen. */
+    @JavascriptInterface
+    fun voiceStatus(): String {
+        val p = VoiceId.load(ctx)
+        return JSONObject()
+            .put("enrolled", p != null)
+            .put("name", p?.name ?: "")
+            .put("samples", enrollSamples.size)
+            .toString()
+    }
+
+    /** Records one short sample of the owner's voice. Reports via `window.__ultronVoice("enroll", json)`. */
+    @JavascriptInterface
+    fun enrollSample() {
+        Thread {
+            if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                emitVoice("enroll", JSONObject().put("ok", false).put("reason", "not-allowed").toString())
+                return@Thread
+            }
+            val cap = VoiceId.Capture(4000)
+            if (!cap.start()) {
+                emitVoice("enroll", JSONObject().put("ok", false).put("reason", "mic-busy").toString())
+                return@Thread
+            }
+            Thread.sleep(3600)
+            val embedding = cap.stop()?.let { VoiceId.embed(it) }
+            if (embedding == null) {
+                emitVoice("enroll", JSONObject().put("ok", false).put("reason", "too-quiet").toString())
+            } else {
+                enrollSamples.add(embedding)
+                emitVoice("enroll", JSONObject().put("ok", true).put("count", enrollSamples.size).toString())
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** Saves the profile from the recorded samples. Reports via `window.__ultronVoice("saved", json)`. */
+    @JavascriptInterface
+    fun saveVoice(name: String) {
+        Thread {
+            val ok = VoiceId.save(ctx, name, enrollSamples.toList())
+            if (ok) enrollSamples.clear()
+            emitVoice("saved", JSONObject().put("ok", ok).put("name", name.trim()).toString())
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** Deletes the saved voice profile and any unsaved samples. */
+    @JavascriptInterface
+    fun forgetVoice() {
+        Thread {
+            VoiceId.clear(ctx)
+            enrollSamples.clear()
+            emitVoice("forgotten", "{}")
+        }.apply {
+            isDaemon = true
+            start()
+        }
     }
 
     /** Picks the alternative the recognizer is most confident about. */
@@ -217,6 +330,16 @@ class SpeechBridge(private val ctx: Context, private val web: WebView) {
         main.post {
             web.evaluateJavascript(
                 "window.__ultronSpeech && window.__ultronSpeech(${JSONObject.quote(type)}, ${JSONObject.quote(text)})",
+                null
+            )
+        }
+    }
+
+    /** Sends a voice-ID event to the page's `window.__ultronVoice` handler. Safe from any thread. */
+    private fun emitVoice(type: String, json: String) {
+        main.post {
+            web.evaluateJavascript(
+                "window.__ultronVoice && window.__ultronVoice(${JSONObject.quote(type)}, ${JSONObject.quote(json)})",
                 null
             )
         }
