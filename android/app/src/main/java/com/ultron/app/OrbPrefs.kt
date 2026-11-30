@@ -86,6 +86,10 @@ object OrbPrefs {
     fun resetMenu(c: Context) { prefs(c).edit().remove("menu_items").apply() }
 
     /** Voice name chosen from the phone's voices. Empty means the phone's default for English. */
+    /** Solid part of the orb menu background, 10 (see-through) to 100 (solid). */
+    fun panelOpacity(c: Context) = prefs(c).getInt("panel_opacity", 94).coerceIn(10, 100)
+    fun setPanelOpacity(c: Context, percent: Int) { prefs(c).edit().putInt("panel_opacity", percent.coerceIn(10, 100)).apply() }
+
     fun phoneVoice(c: Context): String = prefs(c).getString("phone_voice", "") ?: ""
     fun setPhoneVoice(c: Context, name: String) { prefs(c).edit().putString("phone_voice", name).apply() }
 

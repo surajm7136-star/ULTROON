@@ -703,6 +703,10 @@ input,button,textarea{font:inherit}
             <input type="range" className="ul-range" min={30} max={100} value={nat.orbOpacity??100} aria-label="Orb transparency"
               onChange={e=>{const v=+e.target.value;setNat(n=>({...n,orbOpacity:v}));window.UltronNative?.setOrbOpacity?.(v)}}/>
           </Row>
+          <Row icon="▢" title="Menu background" hint={`${nat.panelOpacity??94}% solid. Lower is more see-through.`}>
+            <input type="range" className="ul-range" min={10} max={100} value={nat.panelOpacity??94} aria-label="Menu background solidity"
+              onChange={e=>{const v=+e.target.value;setNat(n=>({...n,panelOpacity:v}));window.UltronNative?.setPanelOpacity?.(v)}}/>
+          </Row>
           <Row icon="🧲" title="Snap to edges" hint="Moves the orb to the nearest screen edge after a drag.">
             <Toggle on={nat.snapEdges} label="Snap to edges" onChange={v=>{window.UltronNative?.setSnapEdges?.(v);refreshNative()}}/>
           </Row>

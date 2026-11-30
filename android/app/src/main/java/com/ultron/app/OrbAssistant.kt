@@ -14,6 +14,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -28,6 +30,29 @@ import java.util.concurrent.Executors
  * Everything here runs inside the orb service, so it keeps working over other apps.
  * All state is touched on the main thread; network calls run on a worker thread.
  */
+/**
+ * An action Ultron needs approval for. [approvalId] is null for phone actions, which only the
+ * web app can run.
+ */
+data class OrbApproval(val approvalId: String?, val tool: String, val args: JSONObject?, val label: String)
+
+private fun parseApprovals(arr: JSONArray?): List<OrbApproval> {
+    if (arr == null) return emptyList()
+    return List(arr.length()) { i ->
+        val o = arr.getJSONObject(i)
+        val tool = o.optString("tool")
+        val args = o.optJSONObject("args")
+        val label = o.optString("label").ifBlank {
+            when (tool) {
+                "create_event" -> "Add to calendar: " + (args?.optString("title") ?: "event")
+                "reply_comment" -> "Reply to " + (o.optJSONObject("original")?.optString("author") ?: "a comment")
+                else -> "Phone action"
+            }
+        }
+        OrbApproval(o.optString("approvalId").ifBlank { null }, tool, args, label)
+    }
+}
+
 class OrbAssistant(private val ctx: Context, private val listener: Listener) {
 
     interface Listener {
@@ -35,6 +60,7 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
         fun onHeard(text: String)
         fun onReply(text: String)
         fun onMessage(text: String)
+        fun onApprovals(items: List<OrbApproval>)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -153,14 +179,14 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
             try {
                 val res = UltronApi.chat(passcode, text, memories, past)
                 val reply = res.optString("reply").ifBlank { "I have no answer for that." }
-                val waiting = res.optJSONArray("approvals")?.length() ?: 0
+                val items = parseApprovals(res.optJSONArray("approvals"))
                 main.post {
                     if (gen != generation) return@post
                     history.add("user" to text)
                     history.add("model" to reply)
                     while (history.size > 40) history.removeAt(0)
                     listener.onReply(reply)
-                    if (waiting > 0) listener.onMessage("Waiting for your approval in Ultron's approvals.")
+                    if (items.isNotEmpty()) listener.onApprovals(items)
                     speak(reply, gen)
                 }
             } catch (e: Exception) {

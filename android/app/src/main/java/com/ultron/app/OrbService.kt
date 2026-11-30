@@ -110,6 +110,9 @@ class OrbService : Service() {
     private val dragSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
     private val approvalWatcher by lazy { ApprovalWatcher(this) }
     private var assistView: TextView? = null
+    private var approvalBox: LinearLayout? = null
+    private val pendingApprovals = ArrayList<OrbApproval>()
+    private val net = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var assistLine = ""
 
     private val assistantListener = object : OrbAssistant.Listener {
@@ -122,6 +125,11 @@ class OrbService : Service() {
             expand()
         }
         override fun onMessage(text: String) = showAssist(text)
+        override fun onApprovals(items: List<OrbApproval>) {
+            pendingApprovals.addAll(items)
+            renderApprovals()
+            expand()
+        }
     }
     private val assistant by lazy { OrbAssistant(this, assistantListener) }
 
@@ -246,11 +254,7 @@ class OrbService : Service() {
         val popupPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(0xF0080C16.toInt())
-                setStroke(dp(1), 0x553CC8FF)
-            }
+            background = panelBackground()
             visibility = View.GONE
         }
         panel = popupPanel
@@ -276,14 +280,28 @@ class OrbService : Service() {
     private fun populateMenu() {
         val p = panel ?: return
         p.removeAllViews()
-        p.addView(TextView(this).apply {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        header.addView(TextView(this).apply {
             text = "ULTRON"
             setTextColor(0xFFFF7A1A.toInt())
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.14f
-            setPadding(0, 0, 0, dp(6))
-        }, widthMatch())
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(this).apply {
+            text = "✕"
+            contentDescription = "Close menu"
+            setTextColor(0xFFEEF3FF.toInt())
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(2), dp(4), dp(2))
+            setOnClickListener { collapse() }
+        })
+        p.addView(header, widthMatch())
         assistView = TextView(this).apply {
             setTextColor(0xFFEEF3FF.toInt())
             textSize = 14f
@@ -299,6 +317,9 @@ class OrbService : Service() {
             visibility = if (assistLine.isEmpty()) View.GONE else View.VISIBLE
         }
         p.addView(assistView, widthMatch().apply { bottomMargin = dp(8) })
+        approvalBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        p.addView(approvalBox, widthMatch())
+        renderApprovals()
         statusText = TextView(this).apply {
             setTextColor(0xFFBFD0F0.toInt())
             textSize = 13f
@@ -327,8 +348,77 @@ class OrbService : Service() {
     /** Applies saved opacity and menu layout to the running orb. */
     private fun applyPrefs() {
         root?.alpha = OrbPrefs.orbOpacity(this) / 100f
+        panel?.background = panelBackground()
         populateMenu()
         if (expanded) relayout()
+    }
+
+    /** Menu background in the dashboard's dark glass colour. Its solid part follows the Settings slider. */
+    private fun panelBackground() = GradientDrawable().apply {
+        cornerRadius = dp(20).toFloat()
+        val alpha = OrbPrefs.panelOpacity(this@OrbService) * 255 / 100
+        setColor((alpha shl 24) or 0x080C16)
+        setStroke(dp(1), 0x553CC8FF)
+    }
+
+    /** Shows each action waiting for approval, with Approve and Cancel. Phone actions run in the app. */
+    private fun renderApprovals() {
+        val box = approvalBox ?: return
+        box.removeAllViews()
+        for (item in pendingApprovals) {
+            box.addView(TextView(this).apply {
+                text = item.label
+                setTextColor(0xFFFFB067.toInt())
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(4), 0, dp(4))
+            }, widthMatch())
+            if (item.approvalId == null) {
+                box.addView(TextView(this).apply {
+                    text = "Phone actions run in the Ultron app. Open it to approve."
+                    setTextColor(0xFFBFD0F0.toInt())
+                    textSize = 12f
+                    setPadding(0, 0, 0, dp(6))
+                }, widthMatch())
+            } else {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                row.addView(
+                    actionButton("Approve", primary = true) { decide(item, true) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(6)
+                        bottomMargin = dp(6)
+                    }
+                )
+                row.addView(
+                    actionButton("Cancel") { decide(item, false) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { bottomMargin = dp(6) }
+                )
+                box.addView(row, widthMatch())
+            }
+        }
+    }
+
+    /** Approves or cancels one chat action through the server, the same way the web app does. */
+    private fun decide(item: OrbApproval, approve: Boolean) {
+        val approvalId = item.approvalId ?: return
+        pendingApprovals.remove(item)
+        renderApprovals()
+        showAssist(if (approve) "Approving…" else "Cancelling…")
+        val passcode = OrbPrefs.assistPasscode(this)
+        net.execute {
+            try {
+                val message = UltronApi.decideChat(
+                    passcode, approvalId, item.tool, item.args, if (approve) "approve" else "reject"
+                )
+                main.post { showAssist(message) }
+            } catch (e: Exception) {
+                main.post {
+                    pendingApprovals.add(0, item)
+                    renderApprovals()
+                    showAssist("Could not ${if (approve) "approve" else "cancel"}: ${e.message ?: "network error"}")
+                }
+            }
+        }
     }
 
     private fun widthMatch() = LinearLayout.LayoutParams(
@@ -562,6 +652,7 @@ class OrbService : Service() {
     override fun onDestroy() {
         approvalWatcher.stop()
         assistant.release()
+        net.shutdownNow()
         revert?.let { main.removeCallbacks(it) }
         root?.let { runCatching { windowManager.removeView(it) } }
         root = null
@@ -569,6 +660,7 @@ class OrbService : Service() {
         panel = null
         statusText = null
         assistView = null
+        approvalBox = null
         super.onDestroy()
     }
 }

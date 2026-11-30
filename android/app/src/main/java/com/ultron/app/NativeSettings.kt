@@ -22,6 +22,7 @@ class NativeSettings(private val activity: MainActivity) {
             .put("approvalAlerts", OrbPrefs.approvalAlerts(c))
             .put("orbAnimations", OrbPrefs.orbAnimations(c))
             .put("orbOpacity", OrbPrefs.orbOpacity(c))
+            .put("panelOpacity", OrbPrefs.panelOpacity(c))
             .put("registered", OrbPrefs.isRegistered(c))
             .put("lastUnlock", OrbPrefs.lastUnlockText(c))
             .toString()
@@ -53,6 +54,13 @@ class NativeSettings(private val activity: MainActivity) {
     @JavascriptInterface
     fun setOrbOpacity(percent: Int) {
         OrbPrefs.setOrbOpacity(activity, percent)
+        OrbService.refresh(activity)
+    }
+
+    /** Solid part of the floating orb menu's background, 10 to 100 percent. Applies at once. */
+    @JavascriptInterface
+    fun setPanelOpacity(percent: Int) {
+        OrbPrefs.setPanelOpacity(activity, percent)
         OrbService.refresh(activity)
     }
 
