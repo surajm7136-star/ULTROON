@@ -161,9 +161,9 @@ class OrbView(context: Context) : View(context) {
         paint.shader = RadialGradient(
             cx, cy, r,
             intArrayOf(
-                if (locked) Color.rgb(200, 205, 215) else Color.rgb(255, 250, 235),
-                if (locked) Color.rgb(120, 126, 140) else Color.rgb(255, 170, 70),
-                if (locked) Color.rgb(60, 64, 74) else Color.rgb(230, 90, 20)
+                if (locked) Color.rgb(200, 205, 215) else Color.rgb(255, 196, 96),
+                if (locked) Color.rgb(120, 126, 140) else Color.rgb(255, 122, 26),
+                if (locked) Color.rgb(60, 64, 74) else Color.rgb(235, 58, 24)
             ),
             floatArrayOf(0f, 0.45f, 1f),
             Shader.TileMode.CLAMP

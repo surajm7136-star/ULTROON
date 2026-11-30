@@ -41,6 +41,43 @@ object UltronApi {
         }
     }
 
+    /**
+     * Sends one spoken command to Ultron's chat and returns the reply text.
+     * Returns `approvals` in the JSON when an action is waiting for approval.
+     */
+    fun chat(passcode: String, message: String, memoriesJson: String, history: List<Pair<String, String>>): JSONObject {
+        val body = JSONObject()
+            .put("message", message)
+            .put("passcode", passcode)
+            .put("memories", org.json.JSONArray(memoriesJson))
+            .put(
+                "history",
+                org.json.JSONArray().also { arr ->
+                    history.forEach { (role, text) -> arr.put(JSONObject().put("role", role).put("text", text)) }
+                }
+            )
+        return post("/api/chat", body)
+    }
+
+    /** Reads a reply aloud with a cloud voice. Returns MP3 bytes, or throws if the voice is unavailable. */
+    fun speech(passcode: String, text: String, voiceId: String): ByteArray {
+        val request = Request.Builder()
+            .url(server.trimEnd('/') + "/api/tts")
+            .post(
+                JSONObject()
+                    .put("text", text)
+                    .put("passcode", passcode)
+                    .put("voiceId", voiceId)
+                    .toString()
+                    .toRequestBody(json)
+            )
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Voice ${response.code}")
+            return response.body?.bytes() ?: throw IOException("Empty audio")
+        }
+    }
+
     /** Signs a canonical message with an unlocked Keystore Signature. */
     fun sign(sig: Signature, message: String): String {
         sig.update(message.toByteArray(Charsets.UTF_8))

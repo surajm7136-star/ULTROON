@@ -95,6 +95,12 @@ class NativeSettings(private val activity: MainActivity) {
         OrbPrefs.resetOrbPosition(activity)
     }
 
+    /** Keeps the floating orb able to answer on its own: passcode, memories and voice choice. */
+    @JavascriptInterface
+    fun setAssistant(passcode: String, memoriesJson: String, voiceKind: String, voiceId: String) {
+        OrbPrefs.setAssistConfig(activity, passcode, memoriesJson, voiceKind, voiceId)
+    }
+
     @JavascriptInterface
     fun openGoogle() {
         activity.openGoogleFromWeb()

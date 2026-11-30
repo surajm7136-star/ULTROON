@@ -283,6 +283,11 @@ export default function Home(){
   askRef.current=ask;listenRef.current=listen;
 
   // ---- effects ----
+  // The floating orb answers on its own: keep its passcode, memories and voice choice in step.
+  useEffect(()=>{
+    if(!inApp)return;
+    try{window.UltronNative?.setAssistant?.(pass,JSON.stringify(mems),vsel.kind,vsel.id||"")}catch{}
+  },[inApp,pass,mems,vsel]);
   useEffect(()=>{
     const p=localStorage.getItem("up")||"";
     setPass(p);setWake(localStorage.getItem("uw")==="1");setName(localStorage.getItem("uname")||"");

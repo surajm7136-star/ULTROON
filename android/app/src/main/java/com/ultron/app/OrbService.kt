@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -108,6 +109,21 @@ class OrbService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val dragSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
     private val approvalWatcher by lazy { ApprovalWatcher(this) }
+    private var assistView: TextView? = null
+    private var assistLine = ""
+
+    private val assistantListener = object : OrbAssistant.Listener {
+        override fun onStateChanged(state: OrbState) {
+            setOrbState(if (state == OrbState.IDLE) restingState() else state)
+        }
+        override fun onHeard(text: String) = showAssist("“$text”")
+        override fun onReply(text: String) {
+            showAssist(text)
+            expand()
+        }
+        override fun onMessage(text: String) = showAssist(text)
+    }
+    private val assistant by lazy { OrbAssistant(this, assistantListener) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -168,7 +184,18 @@ class OrbService : Service() {
             .build()
 
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            // The microphone type lets the orb hear commands while another app is open.
+            val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            try {
+                startForeground(
+                    NOTIFICATION_ID, notification,
+                    if (hasMic) special or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else special
+                )
+            } catch (e: Exception) {
+                // Android can refuse the microphone type from some states. The orb still runs without it.
+                startForeground(NOTIFICATION_ID, notification, special)
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -257,6 +284,21 @@ class OrbService : Service() {
             letterSpacing = 0.14f
             setPadding(0, 0, 0, dp(6))
         }, widthMatch())
+        assistView = TextView(this).apply {
+            setTextColor(0xFFEEF3FF.toInt())
+            textSize = 14f
+            maxLines = 12
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setLineSpacing(0f, 1.15f)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(0x661A2440)
+            }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            text = assistLine
+            visibility = if (assistLine.isEmpty()) View.GONE else View.VISIBLE
+        }
+        p.addView(assistView, widthMatch().apply { bottomMargin = dp(8) })
         statusText = TextView(this).apply {
             setTextColor(0xFFBFD0F0.toInt())
             textSize = 13f
@@ -271,8 +313,8 @@ class OrbService : Service() {
 
     private fun menuButton(id: String): Button = when (id) {
         "ask" -> actionButton("Ask Ultron") {
-            wakeUltron()
             collapse()
+            onOrbTap()
         }
         "approvals" -> actionButton("Review approvals", primary = true) { openApp() }
         "web" -> actionButton("Open web chat") { openWeb() }
@@ -327,7 +369,32 @@ class OrbService : Service() {
         collapse()
     }
 
-    /** A single tap: open the app, which unlocks as usual and then starts listening. */
+    /**
+     * A single tap: Ultron listens here, over the current app. Tapping again ends the command,
+     * or stops Ultron while it is answering. Without microphone permission, the app opens once
+     * so the permission can be granted.
+     */
+    private fun onOrbTap() {
+        startAsForeground()
+        if (!assistant.tap()) {
+            showAssist("Allow the microphone for Ultron, then tap the orb again.")
+            wakeUltron()
+        }
+    }
+
+    /** Shows a line in the orb panel (heard text, status, or the reply) and keeps it across menu rebuilds. */
+    private fun showAssist(text: String) {
+        assistLine = text.take(600)
+        assistView?.apply {
+            this.text = assistLine
+            visibility = if (assistLine.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun restingState() =
+        if (OrbPrefs.isRegistered(this)) OrbState.IDLE else OrbState.LOCKED
+
+    /** Opens the app. Used only to grant the microphone permission. */
     private fun wakeUltron() {
         startActivity(
             Intent(this, MainActivity::class.java)
@@ -381,7 +448,7 @@ class OrbService : Service() {
                     main.removeCallbacks(holdForMenu)
                     when {
                         moved -> snapToEdge()
-                        !held -> wakeUltron()
+                        !held -> onOrbTap()
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -494,12 +561,14 @@ class OrbService : Service() {
 
     override fun onDestroy() {
         approvalWatcher.stop()
+        assistant.release()
         revert?.let { main.removeCallbacks(it) }
         root?.let { runCatching { windowManager.removeView(it) } }
         root = null
         orb = null
         panel = null
         statusText = null
+        assistView = null
         super.onDestroy()
     }
 }

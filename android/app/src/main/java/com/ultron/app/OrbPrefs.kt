@@ -89,6 +89,21 @@ object OrbPrefs {
     fun phoneVoice(c: Context): String = prefs(c).getString("phone_voice", "") ?: ""
     fun setPhoneVoice(c: Context, name: String) { prefs(c).edit().putString("phone_voice", name).apply() }
 
+    /** Settings the floating orb needs to answer on its own. The web page keeps these in step. */
+    fun assistPasscode(c: Context) = prefs(c).getString("assist_pass", "") ?: ""
+    fun assistMemories(c: Context) = prefs(c).getString("assist_mems", "[]") ?: "[]"
+    fun assistVoiceKind(c: Context) = prefs(c).getString("assist_voice_kind", "auto") ?: "auto"
+    fun assistVoiceId(c: Context) = prefs(c).getString("assist_voice_id", "") ?: ""
+
+    fun setAssistConfig(c: Context, passcode: String, memoriesJson: String, voiceKind: String, voiceId: String) {
+        prefs(c).edit()
+            .putString("assist_pass", passcode)
+            .putString("assist_mems", memoriesJson)
+            .putString("assist_voice_kind", voiceKind)
+            .putString("assist_voice_id", voiceId)
+            .apply()
+    }
+
     fun pendingCount(c: Context) = prefs(c).getInt("pending_count", 0)
 
     fun setPendingCount(c: Context, count: Int) {
