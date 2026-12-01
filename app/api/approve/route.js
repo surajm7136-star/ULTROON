@@ -1,21 +1,23 @@
 import {runApproval,claimApproval,releaseApproval} from "../../../lib/approvals";
+import {currentUid} from "../../../lib/auth";
 export async function POST(req){
-  const {tool,args,passcode,approvalId,decision="approve"}=await req.json();
-  if(!process.env.APP_PASSCODE||passcode!==process.env.APP_PASSCODE)return Response.json({error:"Wrong passcode"},{status:401});
+  const uid=await currentUid(req);
+  if(!uid)return Response.json({error:"Sign in first."},{status:401});
+  const {tool,args,approvalId,decision="approve"}=await req.json();
   try{
     if(approvalId){
       // Chat-created approval: claim it first so the phone and the web cannot both run it.
       await claimApproval(approvalId,decision,"web");
       if(decision==="reject")return Response.json({ok:true,message:"Rejected. Nothing was done."});
       try{
-        const message=await runApproval(tool,args);
+        const message=await runApproval(tool,args,uid);
         return Response.json({ok:true,message});
       }catch(e){
         await releaseApproval(approvalId,e.message,"web");
         throw e;
       }
     }
-    const message=await runApproval(tool,args);
+    const message=await runApproval(tool,args,uid);
     return Response.json({ok:true,message});
   }catch(e){return Response.json({error:e.message},{status:e.status||500})}
 }

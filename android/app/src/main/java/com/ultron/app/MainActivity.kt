@@ -75,10 +75,12 @@ class MainActivity : AppCompatActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(buildUi())
         pendingWake = intent?.getBooleanExtra(OrbService.WAKE_EXTRA, false) == true
+        handleSignIn(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleSignIn(intent)
         if (intent.getBooleanExtra(OrbService.WAKE_EXTRA, false)) {
             pendingWake = true
             if (unlocked) wakeWeb()
@@ -340,8 +342,20 @@ class MainActivity : AppCompatActivity() {
         if (orbSwitch.isChecked != on) orbSwitch.isChecked = on
     }
 
+    /** Opens Google sign-in in the browser. ?app=1 makes the finished sign-in hand a code back to the app. */
     private fun openGoogleLogin() {
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UltronApi.server + "/api/google/login")))
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UltronApi.server + "/api/google/login?app=1")))
+    }
+
+    /**
+     * Finishes a Google sign-in started from the app. The browser returns ultron://signin?code=...
+     * and the WebView exchanges the one-time code for a signed-in session.
+     */
+    private fun handleSignIn(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "ultron" || data.host != "signin") return
+        val code = data.getQueryParameter("code") ?: return
+        if (::web.isInitialized) web.loadUrl(UltronApi.server + "/api/auth/handoff?code=" + Uri.encode(code))
     }
 
     // ---- Ultron web UI (chat, voice, calendar, comments), loaded from your server ----

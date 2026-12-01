@@ -22,11 +22,12 @@ object UltronApi {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    private fun post(path: String, body: JSONObject): JSONObject {
-        val request = Request.Builder()
+    private fun post(path: String, body: JSONObject, token: String? = null): JSONObject {
+        val builder = Request.Builder()
             .url(server.trimEnd('/') + path)
             .post(body.toString().toRequestBody(json))
-            .build()
+        if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer $token")
+        val request = builder.build()
         http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val parsed = try {
@@ -45,28 +46,26 @@ object UltronApi {
      * Sends one spoken command to Ultron's chat and returns the reply text.
      * Returns `approvals` in the JSON when an action is waiting for approval.
      */
-    fun chat(passcode: String, message: String, memoriesJson: String, history: List<Pair<String, String>>): JSONObject {
+    fun chat(token: String, message: String, memoriesJson: String, history: List<Pair<String, String>>): JSONObject {
         val body = JSONObject()
             .put("message", message)
-            .put("passcode", passcode)
-            .put("memories", org.json.JSONArray(memoriesJson))
             .put(
                 "history",
                 org.json.JSONArray().also { arr ->
                     history.forEach { (role, text) -> arr.put(JSONObject().put("role", role).put("text", text)) }
                 }
             )
-        return post("/api/chat", body)
+        return post("/api/chat", body, token)
     }
 
     /** Reads a reply aloud with a cloud voice. Returns MP3 bytes, or throws if the voice is unavailable. */
-    fun speech(passcode: String, text: String, voiceId: String): ByteArray {
+    fun speech(token: String, text: String, voiceId: String): ByteArray {
         val request = Request.Builder()
             .url(server.trimEnd('/') + "/api/tts")
+            .header("Authorization", "Bearer $token")
             .post(
                 JSONObject()
                     .put("text", text)
-                    .put("passcode", passcode)
                     .put("voiceId", voiceId)
                     .toString()
                     .toRequestBody(json)

@@ -106,10 +106,10 @@ class NativeSettings(private val activity: MainActivity) {
         OrbPrefs.resetOrbPosition(activity)
     }
 
-    /** Keeps the floating orb able to answer on its own: passcode, memories and voice choice. */
+    /** Keeps the floating orb able to answer on its own: sign-in token, memories and voice choice. */
     @JavascriptInterface
-    fun setAssistant(passcode: String, memoriesJson: String, voiceKind: String, voiceId: String) {
-        OrbPrefs.setAssistConfig(activity, passcode, memoriesJson, voiceKind, voiceId)
+    fun setAssistant(token: String, memoriesJson: String, voiceKind: String, voiceId: String) {
+        OrbPrefs.setAssistConfig(activity, token, memoriesJson, voiceKind, voiceId)
     }
 
     /** Unlock greeting: Ultron greets the owner after an hour unused, and offers notification updates. */

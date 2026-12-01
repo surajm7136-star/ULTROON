@@ -3,6 +3,8 @@ import {listComments} from "../../../lib/gcal";
 import {db} from "../../../lib/db";
 import {ACTIONS,SETTINGS,cleanDeviceAction} from "../../../lib/device";
 import {runApproval} from "../../../lib/approvals";
+import {currentUid} from "../../../lib/auth";
+import {getMemories} from "../../../lib/users";
 async function gem(system,text){
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent`,{method:"POST",headers:{"x-goog-api-key":process.env.GEMINI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text}]}]})});
   const d=await r.json();
@@ -10,8 +12,10 @@ async function gem(system,text){
   return (d.candidates?.[0]?.content?.parts||[]).map(p=>p.text).filter(Boolean).join("");
 }
 export async function POST(req){
-  const {message,memories=[],history=[],passcode}=await req.json();
-  if(!process.env.APP_PASSCODE||passcode!==process.env.APP_PASSCODE)return Response.json({error:"Wrong passcode"},{status:401});
+  const uid=await currentUid(req);
+  if(!uid)return Response.json({error:"Sign in to talk to Ultron."},{status:401});
+  const {message,history=[]}=await req.json();
+  const memories=await getMemories(uid);
   if(!process.env.GEMINI_API_KEY||!process.env.GEMINI_MODEL)return Response.json({error:"Gemini key or model missing in env vars"},{status:500});
   const sv=message.match(/^\s*(?:save|log)\s+(?:this\s+)?call\s*[:\-–]?\s*([\s\S]*)$/i);
   if(sv){
@@ -25,17 +29,17 @@ export async function POST(req){
       }catch{a={intent:"Other",summary:raw.slice(0,400)}}
       const x=v=>String(v||"").slice(0,500);
       const now=new Date().toISOString();
-      await db().collection("calls").add({callId:"",caller:x(a.callerNumber)||"Truecaller call",startedAt:now,durationSec:0,endedReason:"pasted",transcript:raw.slice(0,100000),name:x(a.callerName),reason:x(a.reason),budgetTimeline:x(a.budgetTimeline),callbackTime:x(a.callbackTime),contact:x(a.contact),intent:x(a.intent)||"Other",summary:x(a.summary),createdAt:now});
+      await db().collection("calls").add({uid,callId:"",caller:x(a.callerNumber)||"Truecaller call",startedAt:now,durationSec:0,endedReason:"pasted",transcript:raw.slice(0,100000),name:x(a.callerName),reason:x(a.reason),budgetTimeline:x(a.budgetTimeline),callbackTime:x(a.callbackTime),contact:x(a.contact),intent:x(a.intent)||"Other",summary:x(a.summary),createdAt:now});
       return Response.json({reply:`Saved the call${a.callerName?" with "+x(a.callerName):""}. ${x(a.summary)}${a.callbackTime?" Callback: "+x(a.callbackTime)+".":""}`});
     }catch(e){return Response.json({error:"Could not save the call: "+e.message},{status:500})}
   }
   let live="",comments=[],calls="";
-  if(/youtube|channel|views|subscriber|video|analytic|meeting|calendar|schedule|event|briefing|today|tomorrow|agenda|comment|repl/i.test(message)){try{live=await getGoogleContext()}catch{}}
-  if(/comment|repl|briefing/i.test(message)){try{comments=await listComments()}catch{}}
+  if(/youtube|channel|views|subscriber|video|analytic|meeting|calendar|schedule|event|briefing|today|tomorrow|agenda|comment|repl/i.test(message)){try{live=await getGoogleContext(uid)}catch{}}
+  if(/comment|repl|briefing/i.test(message)){try{comments=await listComments(uid)}catch{}}
   if(/call|phone|caller|receptionist|missed|callback|briefing|visitor|enquir|inquir/i.test(message)){
     try{
-      const s=await db().collection("calls").orderBy("startedAt","desc").limit(8).get();
-      calls=s.docs.map(d=>d.data()).map(c=>`${new Date(c.startedAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} | ${c.caller} | ${c.name||"unknown name"} | ${c.intent} | ${c.summary}${c.contact?" | contact: "+c.contact:""}${c.callbackTime?" | callback: "+c.callbackTime:""}`).join("\n");
+      const s=await db().collection("calls").where("uid","==",uid).limit(50).get();
+      calls=s.docs.map(d=>d.data()).sort((a,b)=>String(b.startedAt).localeCompare(String(a.startedAt))).slice(0,8).map(c=>`${new Date(c.startedAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} | ${c.caller} | ${c.name||"unknown name"} | ${c.intent} | ${c.summary}${c.contact?" | contact: "+c.contact:""}${c.callbackTime?" | callback: "+c.callbackTime:""}`).join("\n");
     }catch{}
   }
   const cm=comments.length?"\nUnanswered recent comments (id | author | text):\n"+comments.map(c=>`${c.id} | ${c.author} | ${c.text}`).join("\n"):"";
@@ -60,10 +64,10 @@ export async function POST(req){
     const f=p.functionCall;if(!f)continue;
     try{
       if(f.name==="create_event"){
-        results.push(await runApproval("create_event",f.args));
+        results.push(await runApproval("create_event",f.args,uid));
       }else if(f.name==="reply_to_comment"){
         const c=comments.find(x=>x.id===f.args?.commentId);
-        if(c&&f.args?.text)results.push(await runApproval("reply_comment",{commentId:c.id,text:String(f.args.text)}));
+        if(c&&f.args?.text)results.push(await runApproval("reply_comment",{commentId:c.id,text:String(f.args.text)},uid));
         else results.push("I could not find that comment.");
       }else if(f.name==="device_action"){
         const c=cleanDeviceAction(f.args);

@@ -1,9 +1,10 @@
 import {googleAccessToken} from "../../../lib/google";
-// Structured data for the dashboard: the user's recent YouTube videos and upcoming calendar events.
+import {currentUid} from "../../../lib/auth";
+// Structured data for the dashboard: the signed-in user's recent YouTube videos and upcoming calendar events.
 export async function POST(req){
-  const {passcode}=await req.json();
-  if(!process.env.APP_PASSCODE||passcode!==process.env.APP_PASSCODE)return Response.json({error:"Wrong passcode"},{status:401});
-  const tok=await googleAccessToken();
+  const uid=await currentUid(req);
+  if(!uid)return Response.json({error:"Sign in first."},{status:401});
+  const tok=await googleAccessToken(uid);
   if(!tok)return Response.json({google:false,videos:[],events:[],channel:""});
   const G=url=>fetch(url,{headers:{Authorization:"Bearer "+tok}}).then(r=>r.ok?r.json():null).catch(()=>null);
   const now=new Date();

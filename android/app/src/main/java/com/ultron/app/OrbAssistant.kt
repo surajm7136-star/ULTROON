@@ -147,9 +147,9 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
             idle()
             return
         }
-        val passcode = OrbPrefs.assistPasscode(ctx)
-        if (passcode.isBlank()) {
-            listener.onMessage("Open Ultron once and enter your passcode in Settings.")
+        val token = OrbPrefs.assistToken(ctx)
+        if (token.isBlank()) {
+            listener.onMessage("Sign in to Ultron in the app first.")
             idle()
             return
         }
@@ -161,7 +161,7 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
         listener.onMessage("Thinking…")
         worker.execute {
             try {
-                val res = UltronApi.chat(passcode, text, memories, past)
+                val res = UltronApi.chat(token, text, memories, past)
                 val reply = res.optString("reply").ifBlank { "I have no answer for that." }
                 val actions = res.optJSONArray("actions")?.length() ?: 0
                 main.post {
@@ -195,11 +195,11 @@ class OrbAssistant(private val ctx: Context, private val listener: Listener) {
             speakPhone(say, gen)
             return
         }
-        val passcode = OrbPrefs.assistPasscode(ctx)
+        val token = OrbPrefs.assistToken(ctx)
         val voiceId = if (kind == "cloud") OrbPrefs.assistVoiceId(ctx) else ""
         worker.execute {
             val audio = try {
-                UltronApi.speech(passcode, say, voiceId)
+                UltronApi.speech(token, say, voiceId)
             } catch (e: Exception) {
                 null
             }

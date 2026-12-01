@@ -32,7 +32,7 @@ function Card({title,action,children}){
 }
 
 export default function Home(){
-  const [pass,setPass]=useState(""),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
+  const [user,setUser]=useState(null),[delArm,setDelArm]=useState(false),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
   const [name,setName]=useState(""),[nameIn,setNameIn]=useState("");
@@ -44,7 +44,9 @@ export default function Home(){
   const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef(),lastReply=useRef("");
 
   // ---- storage (browser convenience; every access is guarded) ----
-  const saveMems=m=>{setMems(m);try{localStorage.setItem("um",JSON.stringify(m))}catch{}};
+  // Memories live on the server, in the signed-in user's account.
+  const saveMems=m=>{setMems(m);fetch("/api/memories",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({memories:m})}).catch(()=>{})};
+  async function loadMemories(){try{const r=await fetch("/api/memories");if(r.ok){const d=await r.json();setMems(d.memories||[])}}catch{}}
   function addHistory(q,reply,actions){
     const e={id:Date.now(),q,reply,cat:categorize(q),t:Date.now(),actions};
     setHistory(h=>{const n=[e,...h].slice(0,200);try{localStorage.setItem("uh",JSON.stringify(n))}catch{}return n});
@@ -57,9 +59,22 @@ export default function Home(){
   }
   function saveName(){const n=nameIn.trim();if(!n)return;try{localStorage.setItem("uname",n)}catch{}setName(n);setNameIn("")}
   function toggleWake(){const v=!wake;setWake(v);try{localStorage.setItem("uw",v?"1":"0")}catch{}}
-  function lock(){
-    setPass("");setMenu("");try{localStorage.removeItem("up")}catch{}
-    setDash({loading:false,google:null,channel:"",videos:[],events:[],error:"Locked. Enter your passcode in Settings."});
+  async function signOut(){
+    try{await fetch("/api/auth/logout",{method:"POST"})}catch{}
+    try{localStorage.removeItem("utoken")}catch{}
+    try{window.UltronNative?.setAssistant?.("","[]","auto","")}catch{}
+    setUser(null);setMenu("");setMems([]);setDelArm(false);
+    setDash({loading:false,google:null,channel:"",videos:[],events:[],error:"Signed out. Sign in with Google in Settings."});
+  }
+  // Deleting takes two taps, so it cannot happen by accident. (Browser confirm boxes do not show in every app view.)
+  async function deleteAccount(){
+    if(!delArm){setDelArm(true);setCap("Tap Delete again to remove your account for good.");return}
+    setDelArm(false);
+    try{
+      const r=await fetch("/api/auth/delete",{method:"POST",body:JSON.stringify({confirm:"DELETE"})});
+      if(!r.ok)throw new Error((await r.json()).error||"Could not delete");
+      await signOut();
+    }catch(e){setCap("Could not delete your account: "+e.message)}
   }
   function chooseVoice(v){
     setVsel(v);setVoiceMsg("");
@@ -88,22 +103,21 @@ export default function Home(){
   }
 
   // ---- dashboard data (YouTube and calendar, through the server) ----
-  async function loadDash(p=pass){
-    if(!p){setDash(d=>({...d,error:"Set your passcode in Settings to load YouTube and calendar."}));return}
+  async function loadDash(){
     setDash(d=>({...d,loading:true,error:""}));
     try{
-      const r=await fetch("/api/dashboard",{method:"POST",body:JSON.stringify({passcode:p})});
+      const r=await fetch("/api/dashboard",{method:"POST"});
       const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load");
       setDash({loading:false,google:!!d.google,channel:d.channel||"",videos:d.videos||[],events:d.events||[],error:""});
     }catch(e){setDash(d=>({...d,loading:false,error:e.message}))}
   }
   function findStores(){
-    if(!pass){setStores({loading:false,status:"error",list:[],error:"Set your passcode in Settings first."});return}
+    if(!user){setStores({loading:false,status:"error",list:[],error:"Sign in with Google in Settings first."});return}
     if(!navigator.geolocation){setStores({loading:false,status:"error",list:[],error:"Location is not available here."});return}
     setStores({loading:true,status:"",list:[],error:""});
     navigator.geolocation.getCurrentPosition(async pos=>{
       try{
-        const r=await fetch("/api/places",{method:"POST",body:JSON.stringify({lat:pos.coords.latitude,lng:pos.coords.longitude,passcode:pass})});
+        const r=await fetch("/api/places",{method:"POST",body:JSON.stringify({lat:pos.coords.latitude,lng:pos.coords.longitude})});
         const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not search");
         setStores(d.status==="setup"?{loading:false,status:"setup",list:[],error:""}:{loading:false,status:"ok",list:d.places||[],error:""});
       }catch(e){setStores({loading:false,status:"error",list:[],error:e.message})}
@@ -112,10 +126,10 @@ export default function Home(){
 
   // ---- Ultron voice choice ----
   async function loadCloud(){
-    if(!pass){setCloud({loading:false,status:"error",list:[],error:"Set your passcode first."});return}
+    if(!user){setCloud({loading:false,status:"error",list:[],error:"Sign in with Google first."});return}
     setCloud(c=>({...c,loading:true,error:""}));
     try{
-      const r=await fetch("/api/voices",{method:"POST",body:JSON.stringify({passcode:pass})});
+      const r=await fetch("/api/voices",{method:"POST"});
       const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load voices");
       setCloud({loading:false,status:d.status||"ok",list:d.voices||[],error:""});
     }catch(e){setCloud({loading:false,status:"error",list:[],error:e.message})}
@@ -135,7 +149,7 @@ export default function Home(){
     stopVoice();
     setVoiceMsg("Playing "+label+"…");
     try{
-      const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:"Hi, I'm Ultron. How can I help you today?",passcode:pass,voiceId:id})});
+      const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:"Hi, I'm Ultron. How can I help you today?",voiceId:id})});
       if(!r.ok)throw new Error("cloud voice "+r.status);
       const a=new Audio(URL.createObjectURL(await r.blob()));audio.current=a;
       a.onended=()=>setVoiceMsg("");
@@ -195,7 +209,7 @@ export default function Home(){
     if(!say){setState("idle");return}
     if(vsel.kind!=="phone"){
       try{
-        const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:say,passcode:pass,voiceId:vsel.kind==="cloud"?vsel.id:""})});
+        const r=await fetch("/api/tts",{method:"POST",body:JSON.stringify({text:say,voiceId:vsel.kind==="cloud"?vsel.id:""})});
         if(!r.ok)throw new Error("cloud voice "+r.status);
         const a=new Audio(URL.createObjectURL(await r.blob()));audio.current=a;
         setState("speaking");a.onended=()=>setState("idle");await a.play();
@@ -217,10 +231,10 @@ export default function Home(){
       if(lastReply.current){setCap(lastReply.current);speak(lastReply.current)}else setCap("Nothing to repeat yet.");
       return;
     }
-    if(!pass){setCap("Set your passcode in Settings first.");setView("settings");return}
+    if(!user){setCap("Sign in with Google in Settings first.");setView("settings");return}
     setState("thinking");setCap(q);setAppr([]);
     try{
-      const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,memories:mems,history:hist.current,passcode:pass})});
+      const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,history:hist.current})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
       hist.current=[...hist.current,{role:"user",text:q},{role:"model",text:d.reply}].slice(-40);
       lastReply.current=d.reply;
@@ -267,15 +281,25 @@ export default function Home(){
   askRef.current=ask;listenRef.current=listen;
 
   // ---- effects ----
-  // The floating orb answers on its own: keep its passcode, memories and voice choice in step.
+  // The floating orb answers on its own: keep its sign-in token, memories and voice choice in step.
   useEffect(()=>{
-    if(!inApp)return;
-    try{window.UltronNative?.setAssistant?.(pass,JSON.stringify(mems),vsel.kind,vsel.id||"")}catch{}
-  },[inApp,pass,mems,vsel]);
+    if(!inApp||!user)return;
+    (async()=>{
+      let t="";
+      try{
+        t=localStorage.getItem("utoken")||"";
+        if(!t){const r=await fetch("/api/auth/token",{method:"POST"});if(r.ok){t=(await r.json()).token;localStorage.setItem("utoken",t)}}
+      }catch{}
+      try{window.UltronNative?.setAssistant?.(t,JSON.stringify(mems),vsel.kind,vsel.id||"")}catch{}
+    })();
+  },[inApp,user,mems,vsel]);
   useEffect(()=>{
-    const p=localStorage.getItem("up")||"";
-    setPass(p);setWake(localStorage.getItem("uw")==="1");setName(localStorage.getItem("uname")||"");
-    try{setMems(JSON.parse(localStorage.getItem("um")||"[]"))}catch{}
+    setWake(localStorage.getItem("uw")==="1");setName(localStorage.getItem("uname")||"");
+    fetch("/api/auth/me").then(r=>r.ok?r.json():null).then(d=>{
+      const u=d?.user||null;setUser(u);
+      if(u){loadMemories();loadDash();}
+      else setDash(x=>({...x,error:"Sign in with Google in Settings to load YouTube and calendar."}));
+    }).catch(()=>{});
     let h=[];try{h=JSON.parse(localStorage.getItem("uh")||"[]")}catch{}
     setHistory(h);
     hist.current=h.slice(0,20).reverse().flatMap(e=>[{role:"user",text:e.q},{role:"model",text:e.reply}]);
@@ -286,7 +310,6 @@ export default function Home(){
     setInApp(app);
     if(app&&v.kind==="phone")window.UltronSpeech.setPhoneVoice?.(v.name||"");
     refreshVoice();refreshNative();
-    if(p)loadDash(p);
   },[]);
   // Voice ID: the app reports the saved profile and each recognised speaker through this handler.
   useEffect(()=>{
@@ -339,7 +362,7 @@ export default function Home(){
   const total=history.length;
   const last=history[0];
   const filtered=filter?history.filter(h=>h.cat===filter):history;
-  const initial=(name||"U").trim()[0]?.toUpperCase()||"U";
+  const initial=(name||user?.name||"U").trim()[0]?.toUpperCase()||"U";
 
   const composer=(
     <form className="ul-composer" onSubmit={e=>{e.preventDefault();ask(txt);setTxt("")}}>
@@ -479,11 +502,11 @@ input,button,textarea{font:inherit}
       <div className="ul-rel">
         <button className="ul-avatar" aria-label="Profile" onClick={()=>setMenu(menu==="profile"?"":"profile")}>{initial}</button>
         {menu==="profile"&&<div className="ul-pop ul-fade">
-          <b>{name||"Your profile"}</b>
-          <p className="ul-dim" style={{margin:"4px 0 10px"}}>{pass?"Passcode set in this browser":"No passcode yet"}</p>
+          <b>{name||user?.name||"Your profile"}</b>
+          <p className="ul-dim" style={{margin:"4px 0 10px"}}>{user?user.email:"Not signed in"}</p>
           <div className="ul-actions">
             <button className="ul-chip" onClick={()=>{setMenu("");setView("settings")}}>Settings</button>
-            {pass&&<button className="ul-chip danger" onClick={lock}>Lock</button>}
+            {user&&<button className="ul-chip danger" onClick={signOut}>Sign out</button>}
           </div>
         </div>}
       </div>
@@ -580,10 +603,11 @@ input,button,textarea{font:inherit}
 
       {view==="settings"&&<div className="ul-single ul-fade">
         <Card title="Account">
-          <Row icon="🔑" title="Passcode" hint="Needed for every request. Stored in this browser only.">
-            <input type="password" className="ul-input" value={pass} placeholder="Your APP_PASSCODE" aria-label="Passcode"
-              onChange={e=>{setPass(e.target.value);try{localStorage.setItem("up",e.target.value)}catch{}}}/>
-          </Row>
+          {user?<Row icon="👤" title={user.name||user.email||"Signed in"} hint={user.email||"Signed in with Google."}>
+            <button className="ul-chip" onClick={signOut}>Sign out</button>
+          </Row>:<Row icon="🔑" title="Sign in" hint="Sign in with Google. Your memories, Google connection and voice choice are saved to your account.">
+            <button className="ul-chip primary" onClick={connectGoogle}>Sign in with Google</button>
+          </Row>}
           <Row icon="👤" title="Your name" hint={name?`Shown on your profile: ${name}`:"Shown on your profile."}>
             <input className="ul-input" value={nameIn} placeholder={name||"Your name"} aria-label="Your name" onChange={e=>setNameIn(e.target.value)}/>
             <button className="ul-chip" onClick={saveName}>Save</button>
@@ -591,6 +615,9 @@ input,button,textarea{font:inherit}
           <Row icon="🔗" title="Google account" hint={dash.google?"Connected. YouTube videos and calendar are live.":"Not connected. Connect to see YouTube and calendar."}>
             <button className="ul-chip" onClick={connectGoogle}>{dash.google?"Reconnect":"Connect"}</button>
           </Row>
+          {user&&<Row icon="🗑" title="Delete account" hint="Removes your memories, Google connection and saved calls from Ultron.">
+            <button className="ul-chip danger" onClick={deleteAccount}>{delArm?"Tap again to delete":"Delete account"}</button>
+          </Row>}
           <Row icon="🧠" title="Memory" hint="Things Ultron always remembers about you.">
             <button className="ul-chip" onClick={()=>setView("memory")}>Open memory</button>
           </Row>

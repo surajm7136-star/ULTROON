@@ -1,7 +1,7 @@
 // Lists the voices on the ElevenLabs account, so the user can choose Ultron's voice in Settings.
+import {currentUid} from "../../../lib/auth";
 export async function POST(req){
-  const {passcode}=await req.json();
-  if(!process.env.APP_PASSCODE||passcode!==process.env.APP_PASSCODE)return Response.json({error:"Wrong passcode"},{status:401});
+  if(!(await currentUid(req)))return Response.json({error:"Sign in first."},{status:401});
   const key=process.env.ELEVENLABS_API_KEY;
   if(!key)return Response.json({status:"setup",voices:[]});
   const r=await fetch("https://api.elevenlabs.io/v1/voices",{headers:{"xi-api-key":key}});

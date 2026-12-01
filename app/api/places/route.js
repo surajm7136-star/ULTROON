@@ -1,7 +1,8 @@
 // Nearby stores from Google Places (New). Needs GOOGLE_MAPS_API_KEY with the Places API enabled.
+import {currentUid} from "../../../lib/auth";
 export async function POST(req){
-  const {lat,lng,passcode}=await req.json();
-  if(!process.env.APP_PASSCODE||passcode!==process.env.APP_PASSCODE)return Response.json({error:"Wrong passcode"},{status:401});
+  if(!(await currentUid(req)))return Response.json({error:"Sign in first."},{status:401});
+  const {lat,lng}=await req.json();
   const key=process.env.GOOGLE_MAPS_API_KEY;
   if(!key)return Response.json({status:"setup"});
   if(typeof lat!=="number"||typeof lng!=="number"||Math.abs(lat)>90||Math.abs(lng)>180)return Response.json({error:"Bad location"},{status:400});

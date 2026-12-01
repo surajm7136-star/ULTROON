@@ -1,6 +1,7 @@
+import {currentUid} from "../../../lib/auth";
 export async function POST(req){
-  const {text,passcode,voiceId}=await req.json();
-  if(!process.env.APP_PASSCODE||passcode!==process.env.APP_PASSCODE)return new Response("Wrong passcode",{status:401});
+  if(!(await currentUid(req)))return new Response("Sign in first.",{status:401});
+  const {text,voiceId}=await req.json();
   // A voice chosen in Settings wins when it looks like an ElevenLabs voice id; otherwise the default voice is used.
   const id=/^[A-Za-z0-9]{10,40}$/.test(voiceId||"")?voiceId:process.env.ELEVENLABS_VOICE_ID,key=process.env.ELEVENLABS_API_KEY;
   if(!id||!key)return new Response("ElevenLabs key or voice missing",{status:500});
