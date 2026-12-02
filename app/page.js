@@ -32,7 +32,7 @@ function Card({title,action,children}){
 }
 
 export default function Home(){
-  const [user,setUser]=useState(null),[delArm,setDelArm]=useState(false),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
+  const [user,setUser]=useState(null),[authChecked,setAuthChecked]=useState(false),[delArm,setDelArm]=useState(false),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
   const [name,setName]=useState(""),[nameIn,setNameIn]=useState("");
@@ -296,10 +296,10 @@ export default function Home(){
   useEffect(()=>{
     setWake(localStorage.getItem("uw")==="1");setName(localStorage.getItem("uname")||"");
     fetch("/api/auth/me").then(r=>r.ok?r.json():null).then(d=>{
-      const u=d?.user||null;setUser(u);
+      const u=d?.user||null;setUser(u);setAuthChecked(true);
       if(u){loadMemories();loadDash();}
       else setDash(x=>({...x,error:"Sign in with Google in Settings to load YouTube and calendar."}));
-    }).catch(()=>{});
+    }).catch(()=>setAuthChecked(true));
     let h=[];try{h=JSON.parse(localStorage.getItem("uh")||"[]")}catch{}
     setHistory(h);
     hist.current=h.slice(0,20).reverse().flatMap(e=>[{role:"user",text:e.q},{role:"model",text:e.reply}]);
@@ -362,6 +362,7 @@ export default function Home(){
   const total=history.length;
   const last=history[0];
   const filtered=filter?history.filter(h=>h.cat===filter):history;
+  const gated=authChecked&&!user;
   const initial=(name||user?.name||"U").trim()[0]?.toUpperCase()||"U";
 
   const composer=(
@@ -513,7 +514,12 @@ input,button,textarea{font:inherit}
     </header>
 
     <main className="ul-main" onClick={()=>{if(menu)setMenu("")}}>
-      {view==="home"&&<div className="ul-grid ul-fade">
+      {gated&&<div className="ul-single ul-fade" style={{paddingTop:"12vh",textAlign:"center"}}>
+        <h1 className="ul-brand" style={{fontSize:34,margin:"0 0 10px"}}>ULTRON</h1>
+        <p className="ul-dim" style={{fontSize:15}}>Sign in to talk to Ultron with your own memories, Google account and voice.</p>
+        <div className="ul-actions" style={{justifyContent:"center"}}><button className="ul-chip primary" onClick={connectGoogle}>Sign in with Google</button></div>
+      </div>}
+      {!gated&&view==="home"&&<div className="ul-grid ul-fade">
         <aside className="ul-col-l">
           <Card title="Previous search history" action={<button className="ul-chip" onClick={()=>setView("chat")}>View all</button>}>
             <div className="ul-cats">
@@ -576,7 +582,7 @@ input,button,textarea{font:inherit}
         </aside>
       </div>}
 
-      {view==="chat"&&<div className="ul-single ul-fade">
+      {!gated&&view==="chat"&&<div className="ul-single ul-fade">
         <Card title="Conversation" action={filter?<button className="ul-chip" onClick={()=>setFilter("")}>{filter} ✕</button>:null}>
           <div className="ul-filters">
             {["",...CATS.map(c=>c[0])].map(c=><button key={c||"all"} className={"ul-chip"+(filter===c?" on":"")} onClick={()=>setFilter(c)}>{c||"All"}</button>)}
@@ -589,7 +595,7 @@ input,button,textarea{font:inherit}
         {composer}
       </div>}
 
-      {view==="memory"&&<div className="ul-single ul-fade">
+      {!gated&&view==="memory"&&<div className="ul-single ul-fade">
         <Card title="Memory">
           <p className="ul-dim">Things Ultron should always remember about you. Saved in this browser.</p>
           {mems.map((m,i)=><div key={i} className="ul-row"><span>{m}</span><button className="ul-chip danger" onClick={()=>saveMems(mems.filter((_,j)=>j!==i))}>Delete</button></div>)}
@@ -601,7 +607,7 @@ input,button,textarea{font:inherit}
         </Card>
       </div>}
 
-      {view==="settings"&&<div className="ul-single ul-fade">
+      {!gated&&view==="settings"&&<div className="ul-single ul-fade">
         <Card title="Account">
           {user?<Row icon="👤" title={user.name||user.email||"Signed in"} hint={user.email||"Signed in with Google."}>
             <button className="ul-chip" onClick={signOut}>Sign out</button>

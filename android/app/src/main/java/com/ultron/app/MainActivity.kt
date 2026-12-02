@@ -353,7 +353,13 @@ class MainActivity : AppCompatActivity() {
     // ---- Ultron web UI (chat, voice, calendar, comments), loaded from your server ----
 
     @Suppress("SetJavaScriptEnabled")
-    private fun buildWeb(): WebView = WebView(this).apply {
+    private fun buildWeb(): WebView {
+        // The sign-in session is a cookie: the WebView must keep it.
+        android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+        return buildWebView()
+    }
+
+    private fun buildWebView(): WebView = WebView(this).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
