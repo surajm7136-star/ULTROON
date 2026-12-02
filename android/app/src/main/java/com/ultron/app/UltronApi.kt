@@ -83,14 +83,15 @@ object UltronApi {
         return Base64.encodeToString(sig.sign(), Base64.NO_WRAP)
     }
 
-    fun register(passcode: String, deviceId: String, publicKey: String, label: String) {
+    /** Registers this phone for the signed-in user. [token] is the user's sign-in token. */
+    fun register(token: String, deviceId: String, publicKey: String, label: String) {
         post(
             "/api/device/register",
             JSONObject()
-                .put("passcode", passcode)
                 .put("deviceId", deviceId)
                 .put("publicKey", publicKey)
-                .put("label", label)
+                .put("label", label),
+            token
         )
     }
 

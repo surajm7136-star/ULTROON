@@ -4,6 +4,7 @@ import {db} from "../../../lib/db";
 import {ACTIONS,SETTINGS,cleanDeviceAction} from "../../../lib/device";
 import {runApproval} from "../../../lib/approvals";
 import {currentUid} from "../../../lib/auth";
+import {spend,LimitError} from "../../../lib/limits";
 import {getMemories} from "../../../lib/users";
 async function gem(system,text){
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent`,{method:"POST",headers:{"x-goog-api-key":process.env.GEMINI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text}]}]})});
@@ -14,6 +15,7 @@ async function gem(system,text){
 export async function POST(req){
   const uid=await currentUid(req);
   if(!uid)return Response.json({error:"Sign in to talk to Ultron."},{status:401});
+  try{await spend(uid,"chat")}catch(e){return Response.json({error:e.message},{status:e.status||500})}
   const {message,history=[]}=await req.json();
   const memories=await getMemories(uid);
   if(!process.env.GEMINI_API_KEY||!process.env.GEMINI_MODEL)return Response.json({error:"Gemini key or model missing in env vars"},{status:500});

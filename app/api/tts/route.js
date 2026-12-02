@@ -1,6 +1,9 @@
 import {currentUid} from "../../../lib/auth";
+import {spend} from "../../../lib/limits";
 export async function POST(req){
-  if(!(await currentUid(req)))return new Response("Sign in first.",{status:401});
+  const uid=await currentUid(req);
+  if(!uid)return new Response("Sign in first.",{status:401});
+  try{await spend(uid,"voice")}catch(e){return new Response(e.message,{status:e.status||500})}
   const {text,voiceId}=await req.json();
   // A voice chosen in Settings wins when it looks like an ElevenLabs voice id; otherwise the default voice is used.
   const id=/^[A-Za-z0-9]{10,40}$/.test(voiceId||"")?voiceId:process.env.ELEVENLABS_VOICE_ID,key=process.env.ELEVENLABS_API_KEY;

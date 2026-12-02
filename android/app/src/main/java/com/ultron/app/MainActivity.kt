@@ -60,7 +60,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var lockPanel: LinearLayout
     private lateinit var lockMessage: TextView
     private lateinit var status: TextView
-    private lateinit var passcode: EditText
     private lateinit var approvalList: LinearLayout
 
     private var unlocked = false
@@ -168,12 +167,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildUi(): View {
         status = label("", 14f)
-        passcode = EditText(this).apply {
-            hint = "Ultron passcode"
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF8A94A6.toInt())
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
         approvalList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val body = buildSettings()
@@ -253,8 +246,7 @@ class MainActivity : AppCompatActivity() {
         add(
             card(
                 section("Security"),
-                hint("Register this phone with your passcode. Each approval then needs your fingerprint or face."),
-                passcode,
+                hint("Sign in with Google first, then register this phone. Each approval then needs your fingerprint or face."),
                 primaryButton("Register this device") { register() }
             )
         )
@@ -439,9 +431,9 @@ class MainActivity : AppCompatActivity() {
     // ---- registration ----
 
     private fun register() {
-        val code = passcode.text.toString().trim()
-        if (code.isEmpty()) {
-            status.text = "Enter your Ultron passcode first."
+        val token = OrbPrefs.assistToken(this)
+        if (token.isBlank()) {
+            status.text = "Sign in with Google first (Connect Google above), then register."
             return
         }
         val deviceId = OrbPrefs.deviceId(this)
@@ -449,10 +441,9 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             try {
                 DeviceKeys.generate() // needs a screen lock or enrolled biometric
-                UltronApi.register(code, deviceId, DeviceKeys.publicKeyBase64(), model)
+                UltronApi.register(token, deviceId, DeviceKeys.publicKeyBase64(), model)
                 OrbPrefs.setRegistered(this, true)
                 ui {
-                    passcode.setText("")
                     status.text = "Device registered. Unlock to review approvals."
                     refreshStatus()
                 }
