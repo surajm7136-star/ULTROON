@@ -232,7 +232,7 @@ export default function Home(){
       return;
     }
     if(!user){setCap("Sign in with Google in Settings first.");setView("settings");return}
-    setState("thinking");setCap(q);setAppr([]);
+    setState("thinking");setCap(q);
     try{
       const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,history:hist.current})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
