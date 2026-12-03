@@ -6,6 +6,7 @@ export const metadata={
   description:SITE_DESCRIPTION,
   alternates:{canonical:"/"},
   robots:{index:true,follow:true},
+  verification:{google:"W1hng9neVfvxA5gZ6lC_NPUsIIlCltO6sX9mts1szSA"},
   openGraph:{
     type:"website",
     url:"/",
