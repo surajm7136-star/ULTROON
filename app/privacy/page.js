@@ -1,5 +1,14 @@
 // Privacy policy for Ultron. Linked from the Play Store listing and the app's Settings.
-export const metadata={title:"Ultron privacy policy"};
+import { SITE_NAME } from "../../lib/site";
+
+const PRIVACY_TITLE="Ultron privacy policy";
+const PRIVACY_DESCRIPTION="How Ultron stores, uses and deletes your data, including Google user data and how to delete your account.";
+export const metadata={
+  title:PRIVACY_TITLE,
+  description:PRIVACY_DESCRIPTION,
+  alternates:{canonical:"/privacy"},
+  openGraph:{type:"website",url:"/privacy",siteName:SITE_NAME,title:PRIVACY_TITLE,description:PRIVACY_DESCRIPTION},
+};
 const contact=process.env.CONTACT_EMAIL||"";
 const box={maxWidth:720,margin:"0 auto",padding:"28px 18px 60px",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",lineHeight:1.6,color:"#EEF3FF",background:"#070B16",minHeight:"100vh"};
 export default function Privacy(){
