@@ -19,7 +19,7 @@ export default function Privacy(){
     <h2 style={{fontSize:18,marginTop:24}}>What Ultron stores on the server</h2>
     <ul>
       <li>Your Google profile: name, email address and profile picture, from Google sign-in.</li>
-      <li>Your Google connection: a refresh token, encrypted at rest. It lets Ultron read your YouTube channel and calendar, and post the replies and calendar events you ask for.</li>
+      <li>Your Google connection: a refresh token, encrypted at rest. It lets Ultron read your YouTube channel and calendar, post the comment replies and calendar events you ask for or switch on, update your video titles, descriptions and tags, upload and schedule videos you send from the app, and save a daily channel report. Ultron only changes YouTube content you have asked it to handle, and you can turn automation off at any time.</li>
       <li>Memories you save, and call summaries you choose to save.</li>
       <li>Usage counts per day, used to limit how much one account can use the service.</li>
       <li>Sign-in tokens and sign-in codes, which expire.</li>
