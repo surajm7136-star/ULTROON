@@ -1,0 +1,142 @@
+"use client";
+import {useEffect,useState} from "react";
+
+// Upload a video to the signed-in user's YouTube channel. The file goes straight from this browser to YouTube.
+// Leave the publish time empty to choose privacy now; set a time and YouTube publishes the video itself then (India time).
+const page={maxWidth:520,margin:"0 auto",padding:"24px 16px 60px",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",color:"#EEF3FF",background:"#070B16",minHeight:"100vh",boxSizing:"border-box"};
+const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid #223",background:"#0E1424",color:"#EEF3FF",fontSize:15,marginTop:6,marginBottom:14};
+const label={display:"block",fontSize:13,color:"#8FA0C4"};
+const button={width:"100%",padding:"12px",borderRadius:12,border:"none",background:"linear-gradient(90deg,#FF7A1A,#FFB067)",color:"#111",fontWeight:700,fontSize:16,cursor:"pointer"};
+const link={color:"#3CC8FF"};
+
+// Sends the file to YouTube's upload address and reports progress.
+function sendFile(url,file,onProgress){
+  return new Promise((resolve,reject)=>{
+    const x=new XMLHttpRequest();
+    x.open("PUT",url);
+    x.setRequestHeader("Content-Type",file.type||"video/mp4");
+    x.upload.onprogress=e=>{if(e.lengthComputable)onProgress(Math.round(e.loaded/e.total*100))};
+    x.onload=()=>{
+      if(x.status>=200&&x.status<300){try{resolve(JSON.parse(x.responseText))}catch{resolve({})}}
+      else reject(new Error("The video did not finish uploading ("+x.status+"). Try again."));
+    };
+    x.onerror=()=>reject(new Error("Network error during upload. Check your connection and try again."));
+    x.send(file);
+  });
+}
+
+export default function Upload(){
+  const [user,setUser]=useState(undefined); // undefined while checking the sign-in
+  const [file,setFile]=useState(null);
+  const [title,setTitle]=useState("");
+  const [description,setDescription]=useState("");
+  const [tags,setTags]=useState("");
+  const [privacy,setPrivacy]=useState("private");
+  const [publishAt,setPublishAt]=useState("");
+  const [progress,setProgress]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [msg,setMsg]=useState("");
+  const [videoUrl,setVideoUrl]=useState("");
+
+  useEffect(()=>{
+    fetch("/api/auth/me").then(r=>r.ok?r.json():null).then(d=>setUser(d?.user||null)).catch(()=>setUser(null));
+  },[]);
+
+  async function start(e){
+    e.preventDefault();
+    setMsg("");setVideoUrl("");
+    if(!file){setMsg("Choose a video file first.");return}
+    if(!title.trim()){setMsg("Give the video a title.");return}
+    let publishIso=null;
+    if(publishAt){
+      const d=new Date(publishAt+":00+05:30");
+      if(isNaN(d)){setMsg("That publish time is not valid.");return}
+      publishIso=d.toISOString();
+    }
+    setBusy(true);setProgress(0);
+    try{
+      const r=await fetch("/api/youtube/upload",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          title:title.trim(),
+          description,
+          tags:tags.split(",").map(t=>t.trim()).filter(Boolean),
+          privacy,
+          publishAt:publishIso,
+          size:file.size,
+          mimeType:file.type||"video/mp4",
+        }),
+      });
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(d.error||"Upload could not start.");
+      const res=await sendFile(d.uploadUrl,file,setProgress);
+      setProgress(100);
+      setMsg(publishIso?"Uploaded. YouTube will publish it at the time you chose.":"Uploaded.");
+      if(res?.id)setVideoUrl("https://youtu.be/"+res.id);
+    }catch(err){
+      setMsg(err.message);
+    }finally{
+      setBusy(false);
+    }
+  }
+
+  return <main style={page}>
+    <a href="/" style={{...link,fontSize:14}}>← Back to Ultron</a>
+    <h1 style={{fontSize:24,margin:"14px 0 4px"}}>Upload a video</h1>
+
+    {user===undefined&&<p style={{color:"#8FA0C4"}}>Checking your sign-in…</p>}
+
+    {user===null&&<p>
+      Sign in with Google to upload. <a href="/api/google/login" style={link}>Sign in with Google</a>
+    </p>}
+
+    {user&&!user.google&&<p>
+      Your Google account is not connected to YouTube. <a href="/api/google/login" style={link}>Sign in with Google again</a> and allow YouTube access.
+    </p>}
+
+    {user&&user.google&&<form onSubmit={start}>
+      <label style={label}>Video file
+        <input type="file" accept="video/*" disabled={busy}
+          onChange={e=>setFile(e.target.files?.[0]||null)} style={{...field,padding:"8px"}}/>
+      </label>
+      {file&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-8}}>{file.name} · {(file.size/1048576).toFixed(1)} MB</p>}
+
+      <label style={label}>Title
+        <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} disabled={busy} style={field}/>
+      </label>
+
+      <label style={label}>Description
+        <textarea value={description} onChange={e=>setDescription(e.target.value)} rows={4} maxLength={5000} disabled={busy} style={field}/>
+      </label>
+
+      <label style={label}>Tags (comma separated)
+        <input value={tags} onChange={e=>setTags(e.target.value)} disabled={busy} style={field}/>
+      </label>
+
+      <label style={label}>Privacy
+        <select value={privacy} onChange={e=>setPrivacy(e.target.value)} disabled={busy||!!publishAt} style={field}>
+          <option value="private">Private (only you)</option>
+          <option value="unlisted">Unlisted (anyone with the link)</option>
+          <option value="public">Public</option>
+        </select>
+      </label>
+
+      <label style={label}>Publish automatically at (India time, optional)
+        <input type="datetime-local" value={publishAt} onChange={e=>setPublishAt(e.target.value)} disabled={busy} style={field}/>
+      </label>
+      {publishAt&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-8}}>The video stays private until then, and YouTube publishes it on its own.</p>}
+
+      {busy&&<div style={{height:8,borderRadius:6,background:"#0E1424",overflow:"hidden",marginBottom:12}}>
+        <div style={{width:progress+"%",height:"100%",background:"#FF7A1A",transition:"width .2s"}}/>
+      </div>}
+
+      <button type="submit" disabled={busy} style={{...button,opacity:busy?0.6:1}}>
+        {busy?`Uploading… ${progress}%`:"Upload"}
+      </button>
+    </form>}
+
+    {msg&&<p style={{marginTop:16}}>{msg}</p>}
+    {videoUrl&&<p><a href={videoUrl} target="_blank" rel="noreferrer" style={link}>Open on YouTube</a></p>}
+  </main>;
+}
