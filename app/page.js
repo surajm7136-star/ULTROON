@@ -1,6 +1,7 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
 import {runDevice} from "../lib/device";
+import UploadPanel from "../components/UploadPanel";
 const ticks=[...Array(72)].map((_,i)=>i);
 const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
 const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
@@ -35,6 +36,7 @@ export default function Home(){
   const [user,setUser]=useState(null),[authChecked,setAuthChecked]=useState(false),[delArm,setDelArm]=useState(false),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
+  const [showUpload,setShowUpload]=useState(false);
   const [name,setName]=useState(""),[nameIn,setNameIn]=useState("");
   const [dash,setDash]=useState({loading:false,google:null,channel:"",videos:[],events:[],error:""});
   const [stores,setStores]=useState({loading:false,status:"",list:[],error:""});
@@ -555,7 +557,9 @@ input,button,textarea{font:inherit}
           <div className="ul-cap">{cap}</div>
           <div className="ul-chips">
             {chips.map(([l,q])=><button key={l} className="ul-chip" onClick={()=>ask(q)}>{l}</button>)}
+            <button className="ul-chip" onClick={()=>setShowUpload(s=>!s)}>{showUpload?"Hide upload":"Upload video"}</button>
           </div>
+          {showUpload&&<UploadPanel onClose={()=>setShowUpload(false)}/>}
           {composer}
         </section>
 
