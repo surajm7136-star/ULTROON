@@ -86,7 +86,10 @@ def make_clips(scenes, workdir):
             improve_texture_flag=True,
             api_name="/text_to_video",
         )
-        video_path = result[0] if isinstance(result, (list, tuple)) else result
+        video = result[0] if isinstance(result, (list, tuple)) else result
+        video_path = video.get("video") if isinstance(video, dict) else video
+        if not video_path or not Path(video_path).exists():
+            sys.exit(f"Space returned no video for scene {i + 1}")
         dest = Path(workdir) / f"clip{i}.mp4"
         Path(dest).write_bytes(Path(video_path).read_bytes())
         clips.append(dest)
