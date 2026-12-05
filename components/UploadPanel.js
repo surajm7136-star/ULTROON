@@ -1,10 +1,11 @@
 "use client";
 import {useEffect,useState} from "react";
 
-// Upload a video to the signed-in user's YouTube channel. The file goes straight from this browser to YouTube.
-// Leave the publish time empty to choose privacy now; set a time and YouTube publishes the video itself then (India time).
-const page={maxWidth:520,margin:"0 auto",padding:"24px 16px 60px",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",color:"#EEF3FF",background:"#070B16",minHeight:"100vh",boxSizing:"border-box"};
-const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid #223",background:"#0E1424",color:"#EEF3FF",fontSize:15,marginTop:6,marginBottom:14};
+// Upload a video to the signed-in user's YouTube channel, shown inside the chat page.
+// The file goes straight from this browser to YouTube. Leave the publish time empty to choose privacy now;
+// set a time and YouTube publishes the video by itself then (India time).
+const box={marginTop:12,padding:"16px",borderRadius:16,border:"1px solid #1E2A44",background:"#0E1424",color:"#EEF3FF",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",boxSizing:"border-box",width:"100%"};
+const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid #223",background:"#070B16",color:"#EEF3FF",fontSize:15,marginTop:6,marginBottom:12};
 const label={display:"block",fontSize:13,color:"#8FA0C4"};
 const button={width:"100%",padding:"12px",borderRadius:12,border:"none",background:"linear-gradient(90deg,#FF7A1A,#FFB067)",color:"#111",fontWeight:700,fontSize:16,cursor:"pointer"};
 const link={color:"#3CC8FF"};
@@ -25,7 +26,7 @@ function sendFile(url,file,onProgress){
   });
 }
 
-export default function Upload(){
+export default function UploadPanel({onClose}){
   const [user,setUser]=useState(undefined); // undefined while checking the sign-in
   const [file,setFile]=useState(null);
   const [title,setTitle]=useState("");
@@ -81,9 +82,11 @@ export default function Upload(){
     }
   }
 
-  return <main style={page}>
-    <a href="/" style={{...link,fontSize:14}}>← Back to Ultron</a>
-    <h1 style={{fontSize:24,margin:"14px 0 4px"}}>Upload a video</h1>
+  return <section style={box}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+      <b style={{fontSize:16}}>Upload a video</b>
+      <button type="button" onClick={onClose} aria-label="Close upload" style={{background:"none",border:"none",color:"#8FA0C4",fontSize:20,cursor:"pointer"}}>×</button>
+    </div>
 
     {user===undefined&&<p style={{color:"#8FA0C4"}}>Checking your sign-in…</p>}
 
@@ -100,14 +103,14 @@ export default function Upload(){
         <input type="file" accept="video/*" disabled={busy}
           onChange={e=>setFile(e.target.files?.[0]||null)} style={{...field,padding:"8px"}}/>
       </label>
-      {file&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-8}}>{file.name} · {(file.size/1048576).toFixed(1)} MB</p>}
+      {file&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-6}}>{file.name} · {(file.size/1048576).toFixed(1)} MB</p>}
 
       <label style={label}>Title
         <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} disabled={busy} style={field}/>
       </label>
 
       <label style={label}>Description
-        <textarea value={description} onChange={e=>setDescription(e.target.value)} rows={4} maxLength={5000} disabled={busy} style={field}/>
+        <textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3} maxLength={5000} disabled={busy} style={field}/>
       </label>
 
       <label style={label}>Tags (comma separated)
@@ -125,9 +128,9 @@ export default function Upload(){
       <label style={label}>Publish automatically at (India time, optional)
         <input type="datetime-local" value={publishAt} onChange={e=>setPublishAt(e.target.value)} disabled={busy} style={field}/>
       </label>
-      {publishAt&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-8}}>The video stays private until then, and YouTube publishes it on its own.</p>}
+      {publishAt&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-6}}>The video stays private until then, and YouTube publishes it on its own.</p>}
 
-      {busy&&<div style={{height:8,borderRadius:6,background:"#0E1424",overflow:"hidden",marginBottom:12}}>
+      {busy&&<div style={{height:8,borderRadius:6,background:"#070B16",overflow:"hidden",marginBottom:12}}>
         <div style={{width:progress+"%",height:"100%",background:"#FF7A1A",transition:"width .2s"}}/>
       </div>}
 
@@ -136,7 +139,7 @@ export default function Upload(){
       </button>
     </form>}
 
-    {msg&&<p style={{marginTop:16}}>{msg}</p>}
+    {msg&&<p style={{marginTop:12}}>{msg}</p>}
     {videoUrl&&<p><a href={videoUrl} target="_blank" rel="noreferrer" style={link}>Open on YouTube</a></p>}
-  </main>;
+  </section>;
 }
