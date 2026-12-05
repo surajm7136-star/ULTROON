@@ -45,7 +45,8 @@ def gemini_script(topic):
         json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]},
         timeout=120,
     )
-    r.raise_for_status()
+    if not r.ok:
+        sys.exit(f"Gemini refused the request ({r.status_code}): {r.text[:300]}")
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     data = json.loads(text.replace("```json", "").replace("```", "").strip())
     if len(data.get("scenes", [])) != SCENES or not data.get("narration"):
