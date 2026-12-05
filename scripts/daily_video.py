@@ -145,19 +145,44 @@ def upload(path, title, description):
     return done.json().get("id")
 
 
+def report(status, title="", video_url="", error=""):
+    """Tells Ultron how the run went, so the owner can ask for it. A failed report never hides the real result."""
+    try:
+        base, secret = need("ULTRON_URL").rstrip("/"), need("CRON_SECRET")
+        requests.post(
+            f"{base}/api/video/report",
+            headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"},
+            json={"status": status, "title": title, "videoUrl": video_url, "error": error},
+            timeout=30,
+        )
+    except Exception as e:
+        print("Could not send the report to Ultron:", e)
+
+
 def main():
     started = time.time()
-    script = gemini_script(TOPIC)
-    print("Title:", script["title"])
-    with tempfile.TemporaryDirectory() as work:
-        voice = str(Path(work) / "voice.mp3")
-        asyncio.run(make_voice(script["narration"], voice))
-        seconds = min(audio_seconds(voice), SCENES * CLIP_SECONDS)
-        clips = make_clips(script["scenes"], work)
-        final = str(Path(work) / "final.mp4")
-        join(clips, voice, seconds, final)
-        video_id = upload(final, script["title"], script["narration"])
-    print(f"Uploaded https://youtu.be/{video_id} in {int(time.time() - started)}s")
+    title = ""
+    try:
+        script = gemini_script(TOPIC)
+        title = script["title"]
+        print("Title:", title)
+        with tempfile.TemporaryDirectory() as work:
+            voice = str(Path(work) / "voice.mp3")
+            asyncio.run(make_voice(script["narration"], voice))
+            seconds = min(audio_seconds(voice), SCENES * CLIP_SECONDS)
+            clips = make_clips(script["scenes"], work)
+            final = str(Path(work) / "final.mp4")
+            join(clips, voice, seconds, final)
+            video_id = upload(final, title, script["narration"])
+    except SystemExit as e:
+        report("failed", title, error=str(e.code)[:400])
+        raise
+    except Exception as e:
+        report("failed", title, error=f"{type(e).__name__}: {e}"[:400])
+        raise
+    url = f"https://youtu.be/{video_id}"
+    report("uploaded", title, url)
+    print(f"Uploaded {url} in {int(time.time() - started)}s")
 
 
 if __name__ == "__main__":
