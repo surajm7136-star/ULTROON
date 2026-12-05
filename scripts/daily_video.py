@@ -16,7 +16,7 @@ import requests
 from gradio_client import Client
 
 ROOT = Path(__file__).resolve().parent.parent
-TOPIC = (ROOT / "video" / "topic.txt").read_text(encoding="utf-8").strip()
+TOPIC = os.environ.get("TOPIC", "").strip() or (ROOT / "video" / "topic.txt").read_text(encoding="utf-8").strip()
 SCENES = 4
 CLIP_SECONDS = 8
 VOICE = "en-US-AndrewNeural"
