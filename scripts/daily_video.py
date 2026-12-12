@@ -32,7 +32,9 @@ def need(name):
 
 
 def gemini_script(topic):
-    key, model = need("GEMINI_API_KEY"), need("GEMINI_MODEL")
+    key = need("GEMINI_API_KEY")
+    # The URL adds "models/" itself, so accept the model ID with or without that prefix.
+    model = need("GEMINI_MODEL").removeprefix("models/").strip()
     prompt = (
         "Write a 30-second narration (about 70 words) and exactly 4 short visual scene prompts "
         f"for a video about: {topic}. Return only JSON: "
