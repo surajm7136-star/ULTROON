@@ -69,8 +69,8 @@ def audio_seconds(path):
 
 
 def make_clips(scenes, workdir):
-    token = need("HF_TOKEN")
-    client = Client(SPACE, hf_token=token)
+    need("HF_TOKEN")  # gradio_client reads the token from the HF_TOKEN environment variable
+    client = Client(SPACE)
     clips = []
     for i, scene in enumerate(scenes):
         result = client.predict(
