@@ -2,6 +2,7 @@
 import {useEffect,useMemo,useState} from "react";
 import StudioShowcase from "../../components/StudioShowcase";
 import {upload} from "@vercel/blob/client";
+import {readJson,friendlyError} from "../../lib/client";
 
 const CSS=`
 :root{--bg:#050812;--ink:#EEF3FF;--muted:#8FA0C4;--cyan:#3CC8FF;--amber:#FF9A3C;--glass:rgba(16,24,48,.55);--line:rgba(120,160,255,.18)}
@@ -81,10 +82,10 @@ export default function StudioPage(){
   async function refresh(){
     try{
       const r=await fetch("/api/studio/list",{credentials:"same-origin"});
-      const j=await r.json();
+      const j=await readJson(r);
       if(r.ok){setFiles(j.files||[]);setUid(j.uid||"");}
       else setMsg({text:j.error||"Could not load your files.",ok:false});
-    }catch{setMsg({text:"Could not load your files. Check your connection.",ok:false});}
+    }catch(e){setMsg({text:friendlyError(e),ok:false});}
   }
   useEffect(()=>{refresh()},[]);
 
@@ -113,9 +114,9 @@ export default function StudioPage(){
     setBusy(true);
     try{
       const r=await fetch("/api/studio/render",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({character,background,story})});
-      const j=await r.json();
+      const j=await readJson(r);
       setMsg(r.ok?{text:"Rendering started. Your private Short will appear in YouTube Studio when it's ready.",ok:true}:{text:j.error||"Could not start the video.",ok:false});
-    }catch{setMsg({text:"Could not start the video. Check your connection.",ok:false});}
+    }catch(e){setMsg({text:friendlyError(e),ok:false});}
     finally{setBusy(false);}
   }
 

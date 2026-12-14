@@ -1,6 +1,7 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
 import {runDevice} from "../lib/device";
+import {readJson,friendlyError} from "../lib/client";
 import UploadPanel from "../components/UploadPanel";
 import StudioPanel from "../components/StudioPanel";
 const ticks=[...Array(72)].map((_,i)=>i);
@@ -151,9 +152,10 @@ export default function Home(){
     setDelArm(false);
     try{
       const r=await fetch("/api/auth/delete",{method:"POST",body:JSON.stringify({confirm:"DELETE"})});
-      if(!r.ok)throw new Error((await r.json()).error||"Could not delete");
+      const dd=await readJson(r);
+      if(!r.ok)throw new Error(dd.error||"Could not delete");
       await signOut();
-    }catch(e){setCap("Could not delete your account: "+e.message)}
+    }catch(e){setCap("Could not delete your account: "+friendlyError(e))}
   }
   function chooseVoice(v){
     setVsel(v);setVoiceMsg("");
@@ -186,7 +188,7 @@ export default function Home(){
     setDash(d=>({...d,loading:true,error:""}));
     try{
       const r=await fetch("/api/dashboard",{method:"POST"});
-      const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load");
+      const d=await readJson(r);if(!r.ok)throw new Error(d.error||"Could not load");
       setDash({loading:false,google:!!d.google,channel:d.channel||"",videos:d.videos||[],events:d.events||[],error:""});
     }catch(e){setDash(d=>({...d,loading:false,error:e.message}))}
   }
@@ -197,7 +199,7 @@ export default function Home(){
     navigator.geolocation.getCurrentPosition(async pos=>{
       try{
         const r=await fetch("/api/places",{method:"POST",body:JSON.stringify({lat:pos.coords.latitude,lng:pos.coords.longitude})});
-        const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not search");
+        const d=await readJson(r);if(!r.ok)throw new Error(d.error||"Could not search");
         setStores(d.status==="setup"?{loading:false,status:"setup",list:[],error:""}:{loading:false,status:"ok",list:d.places||[],error:""});
       }catch(e){setStores({loading:false,status:"error",list:[],error:e.message})}
     },()=>setStores({loading:false,status:"error",list:[],error:"Allow location for Ultron to find stores near you."}),{timeout:15000,maximumAge:300000});
@@ -209,7 +211,7 @@ export default function Home(){
     setCloud(c=>({...c,loading:true,error:""}));
     try{
       const r=await fetch("/api/voices",{method:"POST"});
-      const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load voices");
+      const d=await readJson(r);if(!r.ok)throw new Error(d.error||"Could not load voices");
       setCloud({loading:false,status:d.status||"ok",list:d.voices||[],error:""});
     }catch(e){setCloud({loading:false,status:"error",list:[],error:e.message})}
   }
@@ -314,7 +316,7 @@ export default function Home(){
     setState("thinking");setCap(q.trim()?q:"Attached "+atts.map(a=>a.name).join(", "));
     try{
       const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,history:hist.current,attachments:atts.map(({name,size,mime,kind,text,data})=>({name,size,mime,kind,text,data}))})});
-      const d=await r.json();if(!r.ok)throw new Error(d.error);
+      const d=await readJson(r);if(!r.ok)throw new Error(d.error);
       hist.current=[...hist.current,{role:"user",text:q.trim()?q:"(attached files)"},{role:"model",text:d.reply}].slice(-40);
       lastReply.current=d.reply;
       setCap(d.reply);
@@ -324,7 +326,7 @@ export default function Home(){
         runDevice(a.args).then(m=>setCap(c=>c+"\n"+m)).catch(e=>setCap(c=>c+"\nCould not do that: "+e.message));
       }
       speak(d.reply);
-    }catch(e){setCap("Error: "+e.message);setState("idle")}
+    }catch(e){setCap(friendlyError(e));setState("idle")}
   }
   // Tapping the orb always interrupts speech first, then listens. Live text shows while you talk.
   function listen(){
