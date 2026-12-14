@@ -4,6 +4,7 @@ import {runDevice} from "../lib/device";
 import {readJson,friendlyError} from "../lib/client";
 import UploadPanel from "../components/UploadPanel";
 import StudioPanel from "../components/StudioPanel";
+import {upload} from "@vercel/blob/client";
 const ticks=[...Array(72)].map((_,i)=>i);
 const EQ=[...Array(28)].map((_,i)=>i);
 const NODES=[0,45,90,135,180,225,270,315];
@@ -91,12 +92,7 @@ async function readAttachment(file){
   }
   if(/\.zip$/i.test(name))return readZip(file);
   if(/\.(tar|tgz|tar\.gz)$/i.test(name))return readTar(file);
-  if(ARCHIVE_EXT.test(name)){
-    const head=new Uint8Array(await file.slice(0,8).arrayBuffer());
-    const kindLabel=sniff(head);
-    return {name,size:file.size,mime,kind:"note",label:"Archive · "+kindLabel,
-      text:`[Attached archive: ${name} (${fmtSize(file.size)}, ${kindLabel}). Its contents have not been extracted yet, so only the name and size are known.]`};
-  }
+  if(ARCHIVE_EXT.test(name))return startExtraction(file);
   if(TEXT_EXT.test(name)||mime.startsWith("text/")||mime==="application/json"||mime==="application/xml"){
     const text=await file.slice(0,200000).text();
     return {name,size:file.size,mime,kind:"text",text,label:"Text"};
@@ -198,6 +194,19 @@ async function readTar(file){
   });
   const text=archiveText(file.name,file.size,gz?"gzipped TAR":"TAR",entries);
   return {name:file.name,size:file.size,mime:"application/x-tar",kind:"text",label:`Archive · TAR · ${entries.filter(e=>!e.dir).length} files`,text};
+}
+
+// rar, 7z and other archives: uploaded privately, then extracted by a worker. The chat waits for the result before sending.
+async function startExtraction(file){
+  const me=await fetch("/api/auth/me",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null);
+  const uid=me?.user?.uid;
+  if(!uid)throw new Error("Sign in to open this archive.");
+  const kindLabel=sniff(new Uint8Array(await file.slice(0,8).arrayBuffer()));
+  const blob=await upload(`archives/${uid}/${file.name}`,file,{access:"private",handleUploadUrl:"/api/studio/upload",contentType:file.type||"application/octet-stream"});
+  const r=await fetch("/api/archives/start",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:blob.pathname,name:file.name})});
+  const d=await readJson(r);
+  if(!r.ok)throw new Error(d.error||"Could not start extracting the archive.");
+  return {name:file.name,size:file.size,mime:file.type||"",kind:"pending",jobId:d.id,archiveLabel:kindLabel,label:kindLabel+" · extracting…"};
 }
 
 export default function Home(){
@@ -572,7 +581,37 @@ export default function Home(){
   const gated=authChecked&&!user;
   const initial=(name||user?.name||"U").trim()[0]?.toUpperCase()||"U";
 
-  function sendNow(){if(!txt.trim()&&!files.length)return;ask(txt,files);setTxt("");setFiles([])}
+  // Waits for any archive still being extracted, then sends. The worker result becomes a text attachment.
+  async function resolveArchives(atts){
+    const out=[];
+    for(const a of atts){
+      if(a.kind!=="pending"){out.push(a);continue}
+      setCap(`Opening ${a.name}… rar and 7z files can take a minute.`);
+      const t0=Date.now();let res=null;
+      while(Date.now()-t0<6*60*1000){
+        await new Promise(r=>setTimeout(r,3000));
+        const r=await fetch(`/api/archives/status?id=${encodeURIComponent(a.jobId)}`,{credentials:"same-origin"});
+        const d=await readJson(r);
+        if(!r.ok)throw new Error(d.error||"Could not check the archive.");
+        if(d.status==="done"){res=d;break}
+        if(d.status==="failed")throw new Error(`${a.name}: ${d.error||"it could not be opened."}`);
+      }
+      if(!res)throw new Error(`${a.name} is still being opened. Try again in a minute.`);
+      out.push({name:a.name,size:a.size,mime:a.mime,kind:"text",label:"Archive · "+a.archiveLabel,text:res.text});
+    }
+    return out;
+  }
+  async function sendNow(){
+    if(!txt.trim()&&!files.length)return;
+    const typed=txt, atts=files;
+    let ready=atts;
+    if(atts.some(a=>a.kind==="pending")){
+      try{ready=await resolveArchives(atts)}
+      catch(e){setFileNote(friendlyError(e));setCap("Ultron could not read that archive. Remove it or try another file.");return}
+    }
+    setTxt("");setFiles([]);
+    ask(typed,ready);
+  }
   sendRef.current=sendNow;
 
   const composer=(
