@@ -10,7 +10,7 @@ const TYPES=[
   "model/gltf-binary","model/gltf+json","application/octet-stream",
   "image/png","image/jpeg","image/webp",
   "application/zip","application/x-tar","application/gzip","application/x-gzip",
-  "application/vnd.rar","application/x-rar-compressed","application/x-7z-compressed",
+  "application/vnd.rar","application/x-rar-compressed","application/rar","application/x-7z-compressed",
 ];
 
 export async function POST(request){

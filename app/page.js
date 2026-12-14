@@ -202,7 +202,7 @@ async function startExtraction(file){
   const uid=me?.user?.uid;
   if(!uid)throw new Error("Sign in to open this archive.");
   const kindLabel=sniff(new Uint8Array(await file.slice(0,8).arrayBuffer()));
-  const blob=await upload(`archives/${uid}/${file.name}`,file,{access:"private",handleUploadUrl:"/api/studio/upload",contentType:file.type||"application/octet-stream"});
+  const blob=await upload(`archives/${uid}/${file.name}`,file,{access:"private",handleUploadUrl:"/api/studio/upload",contentType:"application/octet-stream"});
   const r=await fetch("/api/archives/start",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:blob.pathname,name:file.name})});
   const d=await readJson(r);
   if(!r.ok)throw new Error(d.error||"Could not start extracting the archive.");
