@@ -5,10 +5,10 @@ import {readJson,friendlyError} from "../lib/client";
 
 // Studio: upload 3D characters and backgrounds, then make a narrated YouTube Short from them.
 // Files go straight to private storage. Each signed-in user can make one Studio video a day.
-const box={marginTop:12,padding:"16px",borderRadius:16,border:"1px solid #1E2A44",background:"#0E1424",color:"#EEF3FF",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",boxSizing:"border-box",width:"100%"};
-const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid #223",background:"#070B16",color:"#EEF3FF",fontSize:14,marginTop:6,marginBottom:12};
-const label={display:"block",fontSize:13,color:"#8FA0C4"};
-const button={width:"100%",padding:"12px",borderRadius:12,border:"none",background:"linear-gradient(90deg,#FF7A1A,#FFB067)",color:"#111",fontWeight:700,fontSize:15,cursor:"pointer"};
+const box={marginTop:12,padding:"16px",borderRadius:16,border:"1px solid var(--line-2)",background:"var(--panel)",color:"var(--ink)",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",boxSizing:"border-box",width:"100%"};
+const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid var(--line)",background:"var(--void)",color:"var(--ink)",fontSize:14,marginTop:6,marginBottom:12};
+const label={display:"block",fontSize:13,color:"var(--dim)"};
+const button={width:"100%",padding:"12px",borderRadius:12,border:"none",background:"var(--amber-grad)",color:"var(--void)",fontWeight:700,fontSize:15,cursor:"pointer"};
 const MAX=500*1024*1024;
 
 function kind(name){
@@ -92,10 +92,10 @@ export default function StudioPanel({onClose}){
     <div style={box}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <strong style={{fontSize:16}}>Studio</strong>
-        <a href="/studio" style={{color:"#3CC8FF",fontSize:14,textDecoration:"none"}}>Open showcase →</a>
-        <button onClick={onClose} style={{background:"none",border:"none",color:"#8FA0C4",cursor:"pointer",fontSize:14}}>Close</button>
+        <a href="/studio" style={{color:"var(--cyan)",fontSize:14,textDecoration:"none"}}>Open showcase →</a>
+        <button onClick={onClose} style={{background:"none",border:"none",color:"var(--dim)",cursor:"pointer",fontSize:14}}>Close</button>
       </div>
-      <p style={{fontSize:13,color:"#8FA0C4",margin:"8px 0 0"}}>Upload 3D characters (.glb or .gltf) and backgrounds (an image, or a .glb/.gltf scene). Files up to 500 MB.</p>
+      <p style={{fontSize:13,color:"var(--dim)",margin:"8px 0 0"}}>Upload 3D characters (.glb or .gltf) and backgrounds (an image, or a .glb/.gltf scene). Files up to 500 MB.</p>
 
       <label style={label}>Upload a character</label>
       <input type="file" accept="*/*" style={field} disabled={!!busy}
@@ -105,9 +105,9 @@ export default function StudioPanel({onClose}){
       <input type="file" accept="*/*" style={field} disabled={!!busy}
         onChange={e=>{const f=e.target.files?.[0];if(f)sendFile(f,"background");e.target.value="";}}/>
 
-      {busy&&<div style={{fontSize:14,color:"#3CC8FF",marginBottom:8}}>{busy}</div>}
+      {busy&&<div style={{fontSize:14,color:"var(--cyan)",marginBottom:8}}>{busy}</div>}
 
-      <div style={{marginTop:12,paddingTop:12,borderTop:"1px solid #1E2A44"}}>
+      <div style={{marginTop:12,paddingTop:12,borderTop:"1px solid var(--line-2)"}}>
         <strong style={{fontSize:15}}>Make a Short</strong>
         <label style={label}>Character</label>
         <select style={field} value={character} onChange={e=>setCharacter(e.target.value)} disabled={rendering}>
@@ -127,15 +127,15 @@ export default function StudioPanel({onClose}){
         </button>
       </div>
 
-      {done&&<div style={{fontSize:14,color:"#7CE38B",marginTop:10}}>{done}</div>}
-      {error&&<div style={{fontSize:14,color:"#FF8A8A",marginTop:10}}>{error}</div>}
+      {done&&<div style={{fontSize:14,color:"var(--ok)",marginTop:10}}>{done}</div>}
+      {error&&<div style={{fontSize:14,color:"var(--danger)",marginTop:10}}>{error}</div>}
 
       <div style={{marginTop:14}}>
-        <div style={{fontSize:13,color:"#8FA0C4",marginBottom:6}}>Your files</div>
-        {files.length===0&&<div style={{fontSize:14,color:"#8FA0C4"}}>No files yet.</div>}
+        <div style={{fontSize:13,color:"var(--dim)",marginBottom:6}}>Your files</div>
+        {files.length===0&&<div style={{fontSize:14,color:"var(--dim)"}}>No files yet.</div>}
         {files.map(f=>(
-          <div key={f.pathname} style={{fontSize:14,padding:"6px 0",borderTop:"1px solid #1E2A44"}}>
-            {f.pathname.includes("/character/")?"Character: ":"Background: "}{shortName(f.pathname)} <span style={{color:"#8FA0C4"}}>· {(f.size/1048576).toFixed(1)} MB</span>
+          <div key={f.pathname} style={{fontSize:14,padding:"6px 0",borderTop:"1px solid var(--line-2)"}}>
+            {f.pathname.includes("/character/")?"Character: ":"Background: "}{shortName(f.pathname)} <span style={{color:"var(--dim)"}}>· {(f.size/1048576).toFixed(1)} MB</span>
           </div>
         ))}
       </div>

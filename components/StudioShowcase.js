@@ -39,15 +39,15 @@ export default function StudioShowcase({character,background,status,onStatus}){
 
       scene.add(new THREE.HemisphereLight(0xcfe6ff,0x1a1030,1.1));
       const key=new THREE.DirectionalLight(0xffffff,2.2); key.position.set(3,6,4); scene.add(key);
-      const rim=new THREE.DirectionalLight(0x3cc8ff,1.6); rim.position.set(-4,3,-3); scene.add(rim);
+      const rim=new THREE.DirectionalLight(0x22d3ee,1.6); rim.position.set(-4,3,-3); scene.add(rim);
 
       // Glowing floor ring that marks where the character stands.
       const ring=new THREE.Mesh(
         new THREE.RingGeometry(0.75,0.95,64),
-        new THREE.MeshBasicMaterial({color:0x3cc8ff,transparent:true,opacity:0.8,side:THREE.DoubleSide})
+        new THREE.MeshBasicMaterial({color:0x22d3ee,transparent:true,opacity:0.8,side:THREE.DoubleSide})
       );
       ring.rotation.x=-Math.PI/2; ring.position.y=0.01; scene.add(ring);
-      const floor=new THREE.Mesh(new THREE.CircleGeometry(12,64),new THREE.MeshStandardMaterial({color:0x0b1226,roughness:0.9}));
+      const floor=new THREE.Mesh(new THREE.CircleGeometry(12,64),new THREE.MeshStandardMaterial({color:0x0a131a,roughness:0.9}));
       floor.rotation.x=-Math.PI/2; scene.add(floor);
 
       const controls=new OrbitControls(camera,renderer.domElement);

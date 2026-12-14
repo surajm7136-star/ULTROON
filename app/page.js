@@ -5,9 +5,13 @@ import {readJson,friendlyError} from "../lib/client";
 import UploadPanel from "../components/UploadPanel";
 import StudioPanel from "../components/StudioPanel";
 const ticks=[...Array(72)].map((_,i)=>i);
+const EQ=[...Array(28)].map((_,i)=>i);
+const NODES=[0,45,90,135,180,225,270,315];
+// Point on the orb at radius r and angle a (0 is straight up).
+const polar=(r,a)=>{const t=(a-90)*Math.PI/180;return[(200+r*Math.cos(t)).toFixed(1),(200+r*Math.sin(t)).toFixed(1)]};
 const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
 const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
-const CATS=[["General","#3CC8FF"],["Channel","#FF7A1A"],["Calendar","#FFB067"],["Device","#9B7BFF"],["Memory","#2ECC71"]];
+const CATS=[["General","#22D3EE"],["Channel","#F59E0B"],["Calendar","#7DD3FC"],["Device","#A78BFA"],["Memory","#5EEAD4"]];
 const MENU_LABEL={ask:"Ask Ultron (voice)",approvals:"Open Ultron",web:"Open web chat",hide:"Hide orb"};
 const MENU_ICON={ask:"🎙",approvals:"✅",web:"🌐",hide:"⏻"};
 const catColor=c=>(CATS.find(x=>x[0]===c)||CATS[0])[1];
@@ -30,8 +34,8 @@ function Row({icon,title,hint,children}){
     <div className="ul-row-x">{children}</div>
   </div>;
 }
-function Card({title,action,children}){
-  return <section className="ul-card ul-fade">{(title||action)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}</div>}{children}</section>;
+function Card({title,action,tag,children}){
+  return <section className="ul-card ul-fade">{(title||action||tag)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}{tag&&<span className="ul-idx">{tag}</span>}</div>}{children}</section>;
 }
 
 const MAX_FILE=25*1024*1024;
@@ -122,6 +126,7 @@ export default function Home(){
   const [nat,setNat]=useState(null),[menuCfg,setMenuCfg]=useState([]);
   const [vsel,setVsel]=useState({kind:"auto",id:"",name:""}),[cloud,setCloud]=useState({loading:false,status:"",list:[],error:""}),[phoneVoices,setPhoneVoices]=useState([]),[voiceMsg,setVoiceMsg]=useState("");
   const hist=useRef([]),audio=useRef(null),askRef=useRef(),listenRef=useRef(),lastReply=useRef("");
+  const inputRef=useRef(null),sendRef=useRef(null);
 
   // ---- storage (browser convenience; every access is guarded) ----
   // Memories live on the server, in the signed-in user's account.
@@ -434,6 +439,30 @@ export default function Home(){
     return()=>{done=true;r.onend=null;try{r.abort()}catch{}};
   },[wake,state]);
 
+  // ---- keyboard shortcuts: / focuses the command box, Esc closes open panels, Ctrl+Enter sends ----
+  useEffect(()=>{
+    function onKey(e){
+      const t=e.target;
+      const typing=!!t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.isContentEditable);
+      if(e.key==="Escape"){
+        setMenu("");setShowUpload(false);setShowStudio(false);setDelArm(false);
+        if(document.activeElement===inputRef.current)inputRef.current.blur();
+        return;
+      }
+      if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){
+        if(inputRef.current){e.preventDefault();sendRef.current?.()}
+        return;
+      }
+      if(e.key==="/"&&!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+        e.preventDefault();
+        if(inputRef.current)inputRef.current.focus();
+        else{setView("home");setTimeout(()=>inputRef.current?.focus(),60)}
+      }
+    }
+    window.addEventListener("keydown",onKey);
+    return()=>window.removeEventListener("keydown",onKey);
+  },[]);
+
   // ---- voice profile (inside the app) ----
   function saveMemory(){if(mi.trim()){saveMems([...mems,mi.trim()]);setMi("")}}
 
@@ -446,6 +475,9 @@ export default function Home(){
   const gated=authChecked&&!user;
   const initial=(name||user?.name||"U").trim()[0]?.toUpperCase()||"U";
 
+  function sendNow(){if(!txt.trim()&&!files.length)return;ask(txt,files);setTxt("");setFiles([])}
+  sendRef.current=sendNow;
+
   const composer=(
     <div className="ul-composer-wrap">
       {files.length>0&&<div className="ul-files">{files.map((f,i)=>(
@@ -453,17 +485,18 @@ export default function Home(){
           <button type="button" aria-label={`Remove ${f.name}`} onClick={()=>setFiles(c=>c.filter((_,j)=>j!==i))}>✕</button></span>
       ))}</div>}
       {fileNote&&<div className="ul-hint" role="status">{fileNote}</div>}
-      <form className="ul-composer" onSubmit={e=>{e.preventDefault();if(!txt.trim()&&!files.length)return;ask(txt,files);setTxt("");setFiles([])}}>
+      <form className="ul-composer" onSubmit={e=>{e.preventDefault();sendNow()}}>
         <label className="ul-chip" title="Attach any file" style={{cursor:"pointer"}}>📎<input type="file" multiple style={{display:"none"}} onChange={e=>{addFiles(e.target.files);e.target.value=""}}/></label>
-        <input className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder={files.length?"Ask about the files…":"Ask Ultron…"} aria-label="Ask Ultron"/>
+        <input ref={inputRef} className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder={files.length?"Ask about the files…":"Ask Ultron…"} aria-label="Ask Ultron"/>
         <button className="ul-chip primary" type="submit">Send</button>
       </form>
+      <div className="ul-keys" aria-hidden="true"><span><kbd>/</kbd>focus</span><span><kbd>Esc</kbd>close</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd>send</span></div>
     </div>
   );
 
   const videosBody=dash.loading?<p className="ul-dim">Loading…</p>
     :dash.google===false?<div><p className="ul-dim">Connect your Google account to see your YouTube videos and calendar.</p><div className="ul-actions"><button className="ul-chip primary" onClick={connectGoogle}>Connect Google</button></div></div>
-    :dash.error?<p className="ul-dim">{dash.error}</p>
+    :dash.error?<p className="ul-alert">{dash.error}</p>
     :dash.videos.length?dash.videos.map(v=><a key={v.id} className="ul-video" href={v.url}><img src={v.thumb} alt=""/><span><b>{v.title}</b><span className="ul-hint">{v.views.toLocaleString("en-IN")} views</span></span></a>)
     :<p className="ul-dim">No videos found on this channel yet.</p>;
 
@@ -471,7 +504,7 @@ export default function Home(){
     :<p className="ul-dim">{dash.google?"Nothing in the next 7 days.":"Connect Google to see your calendar."}</p>;
 
   const storesBody=stores.status==="setup"?<p className="ul-dim">Nearby stores need a Google Maps key on the server (GOOGLE_MAPS_API_KEY, with the Places API enabled).</p>
-    :stores.error?<p className="ul-dim">{stores.error}</p>
+    :stores.error?<p className="ul-alert">{stores.error}</p>
     :stores.list.length?stores.list.map(s=><a key={s.id} className="ul-store" href={s.url||undefined}><b>{s.name}</b><span className="ul-hint">{s.address}</span><span className="ul-hint">{s.rating?`★ ${s.rating}`:""}{s.open===true?" · Open now":s.open===false?" · Closed now":""}</span></a>)
     :<p className="ul-dim">{stores.status==="ok"?"No stores found within 2 km.":"Find shops near you. Uses your location."}</p>;
 
@@ -480,105 +513,12 @@ export default function Home(){
     :(vsel.name?`Using ${vsel.name} on this phone.`:"Using the phone's default voice.");
 
   return(<div className="ul-app">
-    <style>{`html,body{background:#070B16}@keyframes s{to{transform:rotate(360deg)}}@keyframes b{50%{transform:scale(1.12)}}.o{transform-origin:200px 200px}
-.ul-app{min-height:100vh;color:#EEF3FF;background:radial-gradient(circle at 88% -8%,rgba(255,122,26,.16),transparent 42%),radial-gradient(circle at -6% 108%,rgba(60,200,255,.14),transparent 45%),#070B16;padding-bottom:110px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-input,button,textarea{font:inherit}
-.ul-top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:10px;padding:12px 18px;padding-top:calc(12px + env(safe-area-inset-top));background:rgba(7,11,22,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.06)}
-.ul-brand{font-size:22px;letter-spacing:-.5px;background:linear-gradient(90deg,#FF7A1A,#FFB067 35%,#3CC8FF);-webkit-background-clip:text;background-clip:text;color:transparent}
-.ul-badge{font-size:12px;font-weight:700}
-.ul-wake{font-size:12px;color:#8FA0C4}
-.ul-rel{position:relative}
-.ul-icon,.ul-avatar{width:40px;height:40px;border-radius:14px;border:1px solid rgba(60,200,255,.22);background:rgba(16,24,46,.7);color:#EEF3FF;cursor:pointer;position:relative;display:grid;place-items:center;font-size:16px;font-weight:800;transition:transform .15s,background .2s,box-shadow .2s}
-.ul-icon:hover{background:rgba(60,200,255,.12);box-shadow:0 0 0 3px rgba(60,200,255,.1)}
-.ul-avatar{background:linear-gradient(135deg,#FF7A1A,#3CC8FF);color:#0B0F1C;border:0}
-.ul-icon:active,.ul-avatar:active{transform:scale(.92)}
-.ul-dot{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:9px;background:#FF7A1A;color:#0B0F1C;font-size:11px;font-style:normal;font-weight:800;display:grid;place-items:center;padding:0 5px}
-.ul-pop{position:absolute;right:0;top:48px;width:min(300px,86vw);z-index:60;background:rgba(14,20,38,.97);border:1px solid rgba(60,200,255,.25);border-radius:18px;padding:14px;box-shadow:0 20px 50px rgba(0,0,0,.5);text-align:left}
-.ul-pop h4{margin:4px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#3CC8FF}
-.ul-pop-row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px}
-.ul-grid{display:grid;grid-template-columns:minmax(240px,290px) minmax(0,1fr) minmax(260px,330px);gap:18px;padding:18px;max-width:1280px;margin:0 auto;align-items:start}
-.ul-col-l,.ul-col-r{display:flex;flex-direction:column;gap:16px;min-width:0}
-.ul-center{display:flex;flex-direction:column;align-items:center;min-width:0;gap:10px}
-.ul-single{max-width:760px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:16px}
-.ul-card{background:linear-gradient(180deg,rgba(20,28,54,.82),rgba(12,17,34,.82));border:1px solid rgba(60,200,255,.12);border-radius:20px;padding:16px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 12px 40px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.04);min-width:0}
-.ul-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
-.ul-h{margin:0;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#3CC8FF;font-weight:700}
-.ul-cats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.ul-cat{text-align:left;display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:16px;border:1px solid rgba(255,255,255,.07);background:rgba(8,12,24,.55);color:#EEF3FF;cursor:pointer;transition:transform .2s,border-color .2s}
-.ul-cat:hover{border-color:rgba(60,200,255,.4);transform:translateY(-2px)}
-.ul-cat:active{transform:scale(.97)}
-.ul-cat-t{font-size:11px;font-weight:800;letter-spacing:.06em}
-.ul-bar{height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
-.ul-bar i{display:block;height:100%;border-radius:6px;transition:width .7s cubic-bezier(.2,.8,.2,1)}
-.ul-recent{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:10px 0;background:none;border:0;border-top:1px solid rgba(255,255,255,.06);color:#EEF3FF;cursor:pointer;font-size:14px}
-.ul-recent span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.ul-kv{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;font-size:14px}
-.ul-tag{font-size:11px;font-weight:700;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:3px 9px;white-space:nowrap}
-.ul-reply{font-size:14px;line-height:1.5;color:#C9D6F2;margin:10px 0;white-space:pre-wrap}
-.ul-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.ul-chip{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#EEF3FF;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;cursor:pointer;transition:transform .15s,background .2s,border-color .2s}
-.ul-chip:hover{background:rgba(255,255,255,.12);border-color:rgba(60,200,255,.45)}
-.ul-chip:active{transform:scale(.95)}
-.ul-chip:disabled{opacity:.45;cursor:not-allowed}
-.ul-chip.primary{background:linear-gradient(135deg,#FF7A1A,#FFB067);color:#0B0F1C;border:0}
-.ul-chip.danger{color:#FF8A8A;border-color:rgba(255,100,100,.35)}
-.ul-chip.on{background:rgba(60,200,255,.16);border-color:rgba(60,200,255,.5)}
-.ul-seg{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:999px;background:rgba(8,12,24,.6);border:1px solid rgba(255,255,255,.08)}
-.ul-seg-b{border:0;background:transparent;color:#8FA0C4;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;transition:background .25s,color .25s}
-.ul-seg-b.on{background:linear-gradient(135deg,#FF7A1A,#FFB067);color:#0B0F1C}
-.ul-state{font-size:22px;letter-spacing:.04em;color:#EEF3FF;margin-top:8px;min-height:28px}
-.ul-cap{width:100%;max-width:560px;text-align:center;margin:4px 0;padding:14px 18px;border-radius:22px;border:1px solid rgba(255,255,255,.12);background:rgba(14,20,36,.72);font-weight:600;min-height:48px;white-space:pre-wrap;line-height:1.5;box-sizing:border-box;animation:ulFade .4s ease both}
-.ul-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0}
-.ul-composer{display:flex;gap:8px;width:100%;max-width:560px}
-.ul-composer-wrap{width:100%;max-width:560px}.ul-files{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.ul-file{display:inline-flex;gap:6px;align-items:center;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);font-size:12px}.ul-file button{background:none;border:none;color:inherit;cursor:pointer;padding:0 2px}
-.ul-input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(255,255,255,.14);padding:11px 13px;background:rgba(8,12,24,.65);color:#EEF3FF;outline:none;transition:border-color .2s,box-shadow .2s}
-.ul-input:focus{border-color:rgba(60,200,255,.6);box-shadow:0 0 0 3px rgba(60,200,255,.15)}
-.ul-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.ul-msg{padding:12px 0;border-top:1px solid rgba(255,255,255,.06)}
-.ul-q{display:flex;justify-content:space-between;gap:8px;font-weight:700;flex-wrap:wrap}
-.ul-a{margin-top:8px;background:rgba(8,12,24,.55);border-radius:14px;padding:12px}
-.ul-a p{margin:0 0 8px;white-space:pre-wrap;line-height:1.5;color:#C9D6F2;font-size:14px}
-.ul-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
-.ul-row-main{display:flex;align-items:center;gap:12px;flex:1 1 200px;min-width:0}
-.ul-row-x{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
-.ul-row-x .ul-input{width:auto;min-width:160px}
-.ul-ico{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;flex-shrink:0;font-size:16px;background:rgba(60,200,255,.08);border:1px solid rgba(60,200,255,.28);box-shadow:0 0 14px rgba(60,200,255,.08)}
-.ul-hint{display:block;font-size:12px;color:#8FA0C4;margin-top:2px}
-.ul-dim{color:#8FA0C4;font-size:13px;margin:0}
-.ul-sub{margin:18px 0 4px;font-size:12px;font-weight:700;color:#FFB067;letter-spacing:.08em;text-transform:uppercase}
-.ul-addrow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-.ul-addrow .ul-input{flex:1;min-width:200px}
-.ul-vrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
-.ul-vrow.on b{color:#FFB067}
-.ul-menu-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
-.ul-menu-row b{flex:1;min-width:120px}
-.ul-range{accent-color:#FF7A1A;width:170px}
-.ul-video{display:flex;gap:10px;align-items:center;padding:8px 0;color:#EEF3FF;text-decoration:none;border-top:1px solid rgba(255,255,255,.06);transition:background .2s}
-.ul-video:hover{background:rgba(255,255,255,.03)}
-.ul-video img{width:96px;height:54px;object-fit:cover;border-radius:10px;flex-shrink:0;background:#111a33}
-.ul-video span{min-width:0;display:flex;flex-direction:column;font-size:13px;line-height:1.35}
-.ul-video b{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.ul-ev,.ul-store{display:flex;flex-direction:column;gap:2px;padding:9px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;color:#EEF3FF;text-decoration:none}
-.ul-toggle{position:relative;width:46px;height:26px;border-radius:999px;border:0;background:rgba(255,255,255,.14);cursor:pointer;transition:background .25s;flex-shrink:0;padding:0}
-.ul-toggle:disabled{opacity:.4;cursor:not-allowed}
-.ul-toggle span{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
-.ul-toggle.on{background:linear-gradient(90deg,#FF7A1A,#FFB067)}
-.ul-toggle.on span{transform:translateX(20px)}
-.ul-nav{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:6px;padding:8px;border-radius:26px;background:rgba(12,18,36,.88);border:1px solid rgba(60,200,255,.16);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);z-index:50;box-shadow:0 14px 40px rgba(0,0,0,.45)}
-.ul-nav button{width:58px;height:46px;border-radius:16px;border:0;background:transparent;color:#8FA0C4;cursor:pointer;font-size:18px;transition:background .25s,color .25s,transform .2s}
-.ul-nav button:active{transform:scale(.92)}
-.ul-nav button.on{background:linear-gradient(135deg,rgba(255,122,26,.22),rgba(60,200,255,.22));color:#fff;box-shadow:inset 0 0 0 1px rgba(60,200,255,.4)}
-.ul-fade{animation:ulFade .45s cubic-bezier(.2,.8,.2,1) both}
-@keyframes ulFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@media (max-width:980px){.ul-grid{grid-template-columns:1fr;padding:14px;gap:16px}.ul-center{order:-1}.ul-col-l{order:1}.ul-col-r{order:2}}
-@media (max-width:520px){.ul-brand{font-size:19px}.ul-wake{display:none}.ul-cat{padding:10px}.ul-row-x .ul-input{min-width:0;width:100%}}
-@media (prefers-reduced-motion:reduce){.ul-fade,.ul-cap{animation:none}.ul-cat,.ul-chip,.ul-btn{transition:none}}
-`}</style>
 
     <header className="ul-top">
       <b className="ul-brand">ULTRON</b>
-      {inApp&&spk?.status==="ok"&&<span className="ul-badge" style={{color:spk.match?"#3CC8FF":"#FFB067"}}>🎙 {spk.match?spk.name:"Unknown voice"}</span>}
+      {inApp&&spk?.status==="ok"&&<span className="ul-badge" style={{color:spk.match?"#22D3EE":"#F59E0B"}}>🎙 {spk.match?spk.name:"Unknown voice"}</span>}
       {wake&&<span className="ul-wake">👂 Say "Hey Ultron"</span>}
+      <span className="ul-sys">SYS-01 · <b>{user?"ONLINE":"OFFLINE"}</b></span>
       <span style={{flex:1}}/>
       <div className="ul-rel">
         <button className="ul-icon" aria-label="Notifications" onClick={()=>setMenu(menu==="notif"?"":"notif")}>
@@ -611,7 +551,7 @@ input,button,textarea{font:inherit}
       </div>}
       {!gated&&view==="home"&&<div className="ul-grid ul-fade">
         <aside className="ul-col-l">
-          <Card title="Previous search history" action={<button className="ul-chip" onClick={()=>setView("chat")}>View all</button>}>
+          <Card title="Previous search history" tag="SYS-01" action={<button className="ul-chip" onClick={()=>setView("chat")}>View all</button>}>
             <div className="ul-cats">
               {CATS.map(([c,col])=>{const n=history.filter(h=>h.cat===c).length;const pct=total?Math.round(n/total*100):0;return(
                 <button key={c} className="ul-cat" onClick={()=>{setFilter(c);setView("chat")}}>
@@ -623,25 +563,54 @@ input,button,textarea{font:inherit}
             </div>
             {!total&&<p className="ul-dim" style={{marginTop:12}}>Your commands are grouped here as you use Ultron.</p>}
           </Card>
-          <Card title="Recent commands">
+          <Card title="Recent commands" tag="SYS-02">
             {history.slice(0,5).map(h=><button key={h.id} className="ul-recent" onClick={()=>{setCap(h.reply);lastReply.current=h.reply}}><span>{h.q}</span><span className="ul-hint" style={{whiteSpace:"nowrap"}}>{ago(h.t)}</span></button>)}
             {!total&&<p className="ul-dim">No commands yet.</p>}
           </Card>
         </aside>
 
         <section className="ul-center">
-          <div style={{display:"flex",justifyContent:"center"}}>
-            <svg onClick={listen} viewBox="0 0 400 400" width="300" style={{maxWidth:"72vw",cursor:"pointer",filter:"drop-shadow(0 0 30px rgba(255,122,26,.4))"}}>
-              <defs><radialGradient id="c"><stop offset="0" stopColor="#fff"/><stop offset=".25" stopColor="#FFE0C2"/><stop offset=".6" stopColor="#FF7A1A"/><stop offset="1" stopColor="#FF7A1A" stopOpacity="0"/></radialGradient></defs>
-              <circle className="o" cx="200" cy="200" r="185" fill="none" stroke="#FF7A1A" strokeWidth="3" strokeDasharray="46 18 8 18" style={{animation:`s ${sp}s linear infinite`}}/>
-              <circle className="o" cx="200" cy="200" r="165" fill="none" stroke="#3CC8FF" strokeWidth="9" strokeDasharray="130 70" opacity=".8" style={{animation:`s ${sp/2}s linear infinite reverse`}}/>
-              <circle cx="200" cy="200" r="140" fill="none" stroke="#FFB067" strokeWidth="2"/>
-              {ticks.map(i=><line key={i} x1="200" x2="200" y1={i%6?70:66} y2={i%6?76:80} stroke={i%6?"#3CC8FF":"#FF7A1A"} strokeWidth="1.5" transform={`rotate(${i*5} 200 200)`}/>)}
-              <circle className="o" cx="200" cy="200" r="95" fill="url(#c)" style={{animation:`b ${state==="speaking"?.6:3.5}s ease-in-out infinite`}}/>
-              <circle cx="200" cy="200" r="22" fill="none" stroke="#fff" strokeWidth="4"/><circle cx="200" cy="200" r="11" fill="#fff"/>
+          <div className="ul-telem" aria-label="Status">
+            <span>MODE<b>{stateLabel.toUpperCase()}</b></span>
+            <span>VOICE<b>{vsel.kind.toUpperCase()}</b></span>
+            <span>MEMORY<b>{String(mems.length).padStart(2,"0")}</b></span>
+            <span>LINK<b>{user?"ONLINE":authChecked?"OFFLINE":"…"}</b></span>
+          </div>
+          <div className={"ul-core "+state} onClick={listen} role="button" tabIndex={0} aria-label="Talk to Ultron. Tap to speak."
+            onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();listen()}}}>
+            <svg viewBox="0 0 400 400" className="ul-orb" aria-hidden="true">
+              <defs>
+                <radialGradient id="ulGlow"><stop offset="0" stopColor="#E6FBFF" stopOpacity=".95"/><stop offset=".35" stopColor="#22D3EE" stopOpacity=".55"/><stop offset="1" stopColor="#22D3EE" stopOpacity="0"/></radialGradient>
+              </defs>
+              <circle cx="200" cy="200" r="196" fill="none" stroke="#164E63" strokeWidth="1"/>
+              <g className="ul-spin">
+                <circle cx="200" cy="200" r="182" fill="none" className="ul-dashed" strokeWidth="1.5" strokeDasharray="2 7"/>
+                {ticks.map(i=><line key={i} x1="200" x2="200" y1="18" y2={i%6?26:32} className={i%6?"ul-tick":"ul-major"} strokeWidth={i%6?1:2} transform={`rotate(${i*5} 200 200)`}/>)}
+              </g>
+              <g className="ul-spin rev">
+                <circle cx="200" cy="200" r="158" fill="none" className="ul-arc" strokeWidth="6" strokeDasharray="120 40 60 40" opacity=".75"/>
+              </g>
+              <circle cx="200" cy="200" r="138" fill="none" className="ul-arc" strokeWidth="1" strokeDasharray="2 10" opacity=".7"/>
+              <g className="ul-spin">
+                <path d="M200 200 L200 62 A138 138 0 0 1 297.6 102.4 Z" className="ul-sweep"/>
+              </g>
+              {NODES.map((a,k)=>{const [x,y]=polar(138,a);const [x1,y1]=polar(112,a);const [x2,y2]=polar(128,a);return <g key={a}>
+                <line x1={x1} y1={y1} x2={x2} y2={y2} className="ul-lead" strokeWidth="1.5"/>
+                <rect x={x-5} y={y-5} width="10" height="10" strokeWidth="1.5" className={"ul-node"+(k%4===0?" ul-node-live":"")}/>
+              </g>})}
+              <line x1="200" y1="30" x2="200" y2="58" className="ul-cross" strokeWidth="1"/>
+              <line x1="200" y1="342" x2="200" y2="370" className="ul-cross" strokeWidth="1"/>
+              <line x1="30" y1="200" x2="58" y2="200" className="ul-cross" strokeWidth="1"/>
+              <line x1="342" y1="200" x2="370" y2="200" className="ul-cross" strokeWidth="1"/>
+              <circle cx="200" cy="200" r="104" fill="none" className="ul-ring-core" strokeWidth="1" opacity=".45"/>
+              <circle cx="200" cy="200" r="92" fill="url(#ulGlow)" className="ul-pulse"/>
+              <circle cx="200" cy="200" r="46" fill="none" className="ul-ring-core" strokeWidth="1.5"/>
+              <circle cx="200" cy="200" r="24" fill="none" className="ul-arc" strokeWidth="3"/>
+              <circle cx="200" cy="200" r="8" className="ul-dot"/>
             </svg>
           </div>
-          <div className="ul-state">{stateLabel}</div>
+          <div className={"ul-eq "+state} aria-hidden="true">{EQ.map(i=><i key={i} style={{animationDelay:((i%7)*0.09).toFixed(2)+"s"}}/>)}</div>
+          <div className={"ul-state "+state}>{stateLabel}</div>
           <div className="ul-cap">{cap}</div>
           <div className="ul-chips">
             {chips.map(([l,q])=><button key={l} className="ul-chip" onClick={()=>ask(q)}>{l}</button>)}
@@ -654,7 +623,7 @@ input,button,textarea{font:inherit}
         </section>
 
         <aside className="ul-col-r">
-          <Card title="Searched by command">
+          <Card title="Searched by command" tag="CMD-01">
             {last?<>
               <div className="ul-kv"><span className="ul-dim">Title</span><b style={{textAlign:"right"}}>{last.q}</b></div>
               <div className="ul-kv"><span className="ul-dim">Category</span><span className="ul-tag" style={{color:catColor(last.cat),borderColor:catColor(last.cat)}}>{last.cat}</span></div>
@@ -666,11 +635,11 @@ input,button,textarea{font:inherit}
               </div>
             </>:<p className="ul-dim">The result of your last command appears here.</p>}
           </Card>
-          <Card title="Videos" action={<button className="ul-chip" onClick={()=>loadDash()} disabled={dash.loading}>{dash.loading?"Loading…":"Refresh"}</button>}>
+          <Card title="Videos" tag="CH-01" action={<button className="ul-chip" onClick={()=>loadDash()} disabled={dash.loading}>{dash.loading?"Loading…":"Refresh"}</button>}>
             {videosBody}
           </Card>
-          <Card title="Upcoming">{eventsBody}</Card>
-          <Card title="Nearby stores" action={<button className="ul-chip" onClick={findStores} disabled={stores.loading}>{stores.loading?"Finding…":"Find"}</button>}>
+          <Card title="Upcoming" tag="CAL-01">{eventsBody}</Card>
+          <Card title="Nearby stores" tag="GEO-01" action={<button className="ul-chip" onClick={findStores} disabled={stores.loading}>{stores.loading?"Finding…":"Find"}</button>}>
             {storesBody}
           </Card>
         </aside>
