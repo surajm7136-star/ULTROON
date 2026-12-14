@@ -48,6 +48,7 @@ export default function StudioPanel({onClose}){
     const type=kind(file.name);
     if(role==="character"&&type!=="model")return setError("A character must be a .glb or .gltf file.");
     if(role==="background"&&!type)return setError("A background must be an image, or a .glb/.gltf scene.");
+    if(file.size===0)return setError("That file is empty. Save it to your phone's Downloads folder first, then choose it again.");
     if(file.size>MAX)return setError("That file is larger than 500 MB.");
     setBusy(`Uploading ${file.name}…`);
     try{
@@ -90,16 +91,17 @@ export default function StudioPanel({onClose}){
     <div style={box}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <strong style={{fontSize:16}}>Studio</strong>
+        <a href="/studio" style={{color:"#3CC8FF",fontSize:14,textDecoration:"none"}}>Open showcase →</a>
         <button onClick={onClose} style={{background:"none",border:"none",color:"#8FA0C4",cursor:"pointer",fontSize:14}}>Close</button>
       </div>
       <p style={{fontSize:13,color:"#8FA0C4",margin:"8px 0 0"}}>Upload 3D characters (.glb or .gltf) and backgrounds (an image, or a .glb/.gltf scene). Files up to 500 MB.</p>
 
       <label style={label}>Upload a character</label>
-      <input type="file" accept=".glb,.gltf" style={field} disabled={!!busy}
+      <input type="file" accept="*/*" style={field} disabled={!!busy}
         onChange={e=>{const f=e.target.files?.[0];if(f)sendFile(f,"character");e.target.value="";}}/>
 
       <label style={label}>Upload a background</label>
-      <input type="file" accept=".glb,.gltf,image/png,image/jpeg,image/webp" style={field} disabled={!!busy}
+      <input type="file" accept="*/*" style={field} disabled={!!busy}
         onChange={e=>{const f=e.target.files?.[0];if(f)sendFile(f,"background");e.target.value="";}}/>
 
       {busy&&<div style={{fontSize:14,color:"#3CC8FF",marginBottom:8}}>{busy}</div>}
