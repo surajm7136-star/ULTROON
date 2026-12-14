@@ -78,6 +78,8 @@ export default function StudioPage(){
   const [story,setStory]=useState("");
   const [status,setStatus]=useState("");
   const [msg,setMsg]=useState({text:"",ok:true});
+  // Messages clear themselves after 8 seconds, so an old one cannot stay on screen.
+  useEffect(()=>{if(!msg.text)return;const t=setTimeout(()=>setMsg({text:"",ok:true}),8000);return()=>clearTimeout(t)},[msg.text]);
   const [busy,setBusy]=useState(false);
   const [uploading,setUploading]=useState("");
   const [openMake,setOpenMake]=useState(false);
