@@ -92,7 +92,7 @@ export default function StudioPage(){
       else setMsg({text:j.error||"Could not load your files.",ok:false});
     }catch(e){setMsg({text:friendlyError(e),ok:false});}
   }
-  useEffect(()=>{refresh()},[]);
+  useEffect(()=>{setMsg({text:"",ok:true});refresh()},[]);
 
   // Character pictures: drawn once in the browser, then kept on this device so they show without redrawing.
   useEffect(()=>{
@@ -101,7 +101,7 @@ export default function StudioPage(){
       for(const f of files){
         if(cancelled)return;
         if(!f.pathname.includes("/character/")||!/\.(glb|gltf)$/i.test(f.pathname))continue;
-        const key="ul-thumb:"+f.pathname;
+        const key="ul-thumb2:"+f.pathname;
         let src=null;
         try{src=localStorage.getItem(key)}catch{}
         if(!src){
@@ -125,7 +125,7 @@ export default function StudioPage(){
       if(!r.ok)throw new Error(j.error||"Could not delete that file.");
       if(character===path)setCharacter("");
       if(background===path)setBackground("");
-      try{localStorage.removeItem("ul-thumb:"+path)}catch{}
+      try{localStorage.removeItem("ul-thumb2:"+path)}catch{}
       setMsg({text:`${pathName(path)} was deleted.`,ok:true});
       await refresh();
     }catch(e){setMsg({text:friendlyError(e),ok:false});}
