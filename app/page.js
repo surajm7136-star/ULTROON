@@ -89,6 +89,8 @@ async function readAttachment(file){
     const data=await toBase64(file);
     return {name,size:file.size,mime:mime||"application/pdf",kind:"inline",data,label:mime==="application/pdf"?"PDF":"Image"};
   }
+  if(/\.zip$/i.test(name))return readZip(file);
+  if(/\.(tar|tgz|tar\.gz)$/i.test(name))return readTar(file);
   if(ARCHIVE_EXT.test(name)){
     const head=new Uint8Array(await file.slice(0,8).arrayBuffer());
     const kindLabel=sniff(head);
@@ -101,6 +103,101 @@ async function readAttachment(file){
   }
   const bytes=new Uint8Array(await file.slice(0,2*1048576).arrayBuffer());
   return {name,size:file.size,mime,kind:"binary",label:sniff(bytes),text:printableStrings(bytes)};
+}
+
+// ---- archives: zip and tar are opened in the browser; their text files go to Ultron with the listing ----
+const ARCHIVE_TEXT_MAX=150000;   // characters of file text sent per archive
+const ARCHIVE_LIST_MAX=400;      // entries listed per archive
+const ARCHIVE_FILE_MAX=200000;   // bytes read per text file
+let jszipLoad=null;
+function loadJSZip(){
+  if(window.JSZip)return Promise.resolve(window.JSZip);
+  if(!jszipLoad)jszipLoad=new Promise((res,rej)=>{
+    const sc=document.createElement("script");
+    sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+    sc.onload=()=>window.JSZip?res(window.JSZip):(jszipLoad=null,rej(new Error("The zip reader did not load. Check your connection.")));
+    sc.onerror=()=>{jszipLoad=null;rej(new Error("The zip reader did not load. Check your connection."))};
+    document.head.appendChild(sc);
+  });
+  return jszipLoad;
+}
+const looksText=(name,bytes)=>TEXT_EXT.test(name)&&!bytes.subarray(0,1000).includes(0);
+const isDirName=n=>n.endsWith("/");
+
+// Builds the text sent to Ultron: a listing of every entry, then the contents of the readable text files.
+function archiveText(name,size,label,entries){
+  const files=entries.filter(e=>!e.dir), folders=entries.filter(e=>e.dir).length;
+  const lines=[`[Archive: ${name} (${fmtSize(size)}, ${label}). ${files.length} file${files.length===1?"":"s"}, ${folders} folder${folders===1?"":"s"}.]`,"","Contents:"];
+  for(const e of entries.slice(0,ARCHIVE_LIST_MAX))lines.push(`  ${e.name}${e.dir?"/":""}${e.size!=null&&!e.dir?` (${fmtSize(e.size)})`:""}`);
+  if(entries.length>ARCHIVE_LIST_MAX)lines.push(`  …and ${entries.length-ARCHIVE_LIST_MAX} more entries not listed.`);
+  let budget=ARCHIVE_TEXT_MAX, shown=0;
+  for(const e of entries){
+    if(e.dir||!e.text)continue;
+    if(budget<=0){lines.push("\n[More text files were not included: the archive text limit was reached.]");break}
+    const t=e.text.slice(0,Math.min(budget,ARCHIVE_FILE_MAX));
+    budget-=t.length;shown++;
+    lines.push(`\n--- ${e.name} ---\n${t}${e.text.length>t.length?"\n[This file was cut short.]":""}`);
+  }
+  if(!shown)lines.push("\n[No readable text files in this archive. Only the listing is included.]");
+  return lines.join("\n");
+}
+
+async function readZip(file){
+  const JSZipLib=await loadJSZip();
+  let zip;
+  try{zip=await JSZipLib.loadAsync(file)}catch{throw new Error(`${file.name} could not be opened. It may be damaged or password-protected.`)}
+  const entries=[];
+  for(const [path,entry] of Object.entries(zip.files)){
+    if(entry.dir||isDirName(path)){entries.push({name:path.replace(/\/$/,""),dir:true});continue}
+    const size=entry._data?.uncompressedSize??null;
+    let text=null;
+    if(TEXT_EXT.test(path)){
+      try{
+        const bytes=await entry.async("uint8array");
+        if(!bytes.subarray(0,1000).includes(0))text=new TextDecoder().decode(bytes.subarray(0,ARCHIVE_FILE_MAX));
+      }catch{text=null}
+    }
+    entries.push({name:path,size,text});
+  }
+  const text=archiveText(file.name,file.size,"ZIP",entries);
+  return {name:file.name,size:file.size,mime:"application/zip",kind:"text",label:`Archive · ZIP · ${entries.filter(e=>!e.dir).length} files`,text};
+}
+
+// Reads the classic tar format (ustar and gnu names). Gzip-compressed tar is unpacked first.
+function parseTar(bytes){
+  const out=[];let off=0;const dec=new TextDecoder();
+  const field=(h,a,b)=>dec.decode(h.subarray(a,b)).replace(/\0[\s\S]*$/,"");
+  while(off+512<=bytes.length){
+    const h=bytes.subarray(off,off+512);
+    if(h.every(b=>b===0))break;
+    let name=field(h,0,100);
+    const prefix=field(h,345,500);
+    if(prefix)name=prefix+"/"+name;
+    const size=parseInt(field(h,124,136).trim()||"0",8)||0;
+    const type=String.fromCharCode(h[156]||48);
+    out.push({name,size,type,data:bytes.subarray(off+512,off+512+size)});
+    off+=512+Math.ceil(size/512)*512;
+  }
+  return out;
+}
+async function gunzip(bytes){
+  if(typeof DecompressionStream==="undefined")throw new Error("This browser cannot open .tar.gz files. Attach the .tar file instead.");
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function readTar(file){
+  let bytes=new Uint8Array(await file.arrayBuffer());
+  const gz=/\.(tgz|tar\.gz)$/i.test(file.name)||(bytes[0]===0x1f&&bytes[1]===0x8b);
+  if(gz)bytes=await gunzip(bytes);
+  const raw=parseTar(bytes);
+  if(!raw.length)throw new Error(`${file.name} does not look like a tar archive.`);
+  const entries=raw.filter(e=>e.type!=="x"&&e.type!=="g").map(e=>{
+    const dir=e.type==="5"||isDirName(e.name);
+    const text=!dir&&(TEXT_EXT.test(e.name)||e.type==="0")&&looksText(e.name,e.data)?new TextDecoder().decode(e.data.subarray(0,ARCHIVE_FILE_MAX)):null;
+    return {name:e.name.replace(/\/$/,""),dir,size:e.size,text};
+  });
+  const text=archiveText(file.name,file.size,gz?"gzipped TAR":"TAR",entries);
+  return {name:file.name,size:file.size,mime:"application/x-tar",kind:"text",label:`Archive · TAR · ${entries.filter(e=>!e.dir).length} files`,text};
 }
 
 export default function Home(){
