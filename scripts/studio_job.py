@@ -81,10 +81,10 @@ async def make_voice(text, path):
     await edge_tts.Communicate(text, VOICE).save(path)
 
 
-def run_blender(character, background, frames_dir, style):
+def run_blender(character, background, frames_dir, style, frames):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", character, background or "-", frames_dir,
-           str(FRAMES), str(FPS), style]
+           str(frames), str(FPS), style]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600)
     tail = "\n".join(res.stdout.splitlines()[-25:])
     print(tail)
@@ -93,8 +93,8 @@ def run_blender(character, background, frames_dir, style):
         sys.exit("Blender could not render the scene. The log above shows where it stopped.")
 
 
-def join(frames_dir, voice, out):
-    seconds = FRAMES / FPS
+def join(frames_dir, voice, out, frames):
+    seconds = frames / FPS
     fade_out = max(seconds - 0.5, 0)
     subprocess.run(
         ["ffmpeg", "-y", "-framerate", str(FPS), "-i", os.path.join(frames_dir, "frame_%04d.png"),
@@ -143,18 +143,26 @@ def main():
         title = script["title"].strip()[:85]
         if "#Shorts" not in title:
             title = (title + " #Shorts")[:100]
-        print("Title:", title, "| style:", script["style"])
+        shots = job.get("shots") or []
+        if shots:
+            # The storyboard sets the spoken lines, the length and the camera for the whole Short.
+            script["narration"] = " ".join(s["line"] for s in shots)
+            script["style"] = "push" if shots[0].get("camera") == "push" else "orbit"
+        total = sum(int(s["seconds"]) for s in shots) if shots else SECONDS
+        total = max(6, min(total, 60))
+        frames = FPS * total
+        print("Title:", title, "| style:", script["style"], "| seconds:", total)
         with tempfile.TemporaryDirectory() as work:
             char_ext = os.path.splitext(job["character"])[1].lower() or ".glb"
             character = download("character", os.path.join(work, "character" + char_ext))
             background = download("background", os.path.join(work, "background" + os.path.splitext(job["background"])[1].lower()))
             frames_dir = os.path.join(work, "frames")
             os.makedirs(frames_dir)
-            run_blender(character, background, frames_dir, script["style"])
+            run_blender(character, background, frames_dir, script["style"], frames)
             voice = os.path.join(work, "voice.mp3")
             asyncio.run(make_voice(script["narration"], voice))
             final = os.path.join(work, "final.mp4")
-            join(frames_dir, voice, final)
+            join(frames_dir, voice, final, frames)
             description = textwrap.shorten(script["narration"], width=900, placeholder="…") + "\n\nMade in Ultron Studio."
             video_id = upload(final, title, description)
     except SystemExit as e:

@@ -7,6 +7,7 @@ import {readJson,friendlyError} from "../lib/client";
 // Files go straight to private storage. Each signed-in user can make one Studio video a day.
 const box={marginTop:12,padding:"16px",borderRadius:16,border:"1px solid var(--line-2)",background:"var(--panel)",color:"var(--ink)",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",boxSizing:"border-box",width:"100%"};
 const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid var(--line)",background:"var(--void)",color:"var(--ink)",fontSize:14,marginTop:6,marginBottom:12};
+const mini={background:"none",border:"1px solid var(--line)",color:"var(--ink)",cursor:"pointer",padding:"2px 7px",fontFamily:"var(--mono)",fontSize:12};
 const label={display:"block",fontSize:13,color:"var(--dim)"};
 const button={width:"100%",padding:"12px",borderRadius:12,border:"none",background:"var(--amber-grad)",color:"var(--void)",fontWeight:700,fontSize:15,cursor:"pointer"};
 const MAX=500*1024*1024;
@@ -29,6 +30,9 @@ export default function StudioPanel({onClose}){
   const [background,setBackground]=useState("");
   const [story,setStory]=useState("");
   const [rendering,setRendering]=useState(false);
+  const [shots,setShots]=useState([]);
+  const [planning,setPlanning]=useState(false);
+  const totalSec=shots.reduce((a,s)=>a+(Number(s.seconds)||0),0);
 
   async function refresh(){
     try{
@@ -67,6 +71,22 @@ export default function StudioPanel({onClose}){
     }
   }
 
+  function setShot(i,patch){setShots(list=>list.map((s,k)=>k===i?{...s,...patch}:s))}
+  function moveShot(i,d){setShots(list=>{const j=i+d;if(j<0||j>=list.length)return list;const n=[...list];[n[i],n[j]]=[n[j],n[i]];return n})}
+  function removeShot(i){setShots(list=>list.filter((_,k)=>k!==i))}
+  async function planShots(){
+    setError("");setDone("");
+    if(story.trim().length<10)return setError("Write a short story idea of at least a few words first.");
+    setPlanning(true);
+    try{
+      const r=await fetch("/api/studio/storyboard",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({story})});
+      const j=await readJson(r);
+      if(!r.ok)setError(j.error||"Could not plan the shots.");
+      else setShots(j.shots||[]);
+    }catch(e){setError(friendlyError(e))}
+    finally{setPlanning(false)}
+  }
+
   async function makeVideo(){
     setError("");setDone("");
     if(!character||!background)return setError("Choose a character and a background.");
@@ -76,7 +96,7 @@ export default function StudioPanel({onClose}){
       const r=await fetch("/api/studio/render",{
         method:"POST",credentials:"same-origin",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({character,background,story}),
+        body:JSON.stringify({character,background,story,shots}),
       });
       const j=await readJson(r);
       if(!r.ok)setError(j.error||"Could not start the video.");
@@ -122,6 +142,30 @@ export default function StudioPanel({onClose}){
         <label style={label}>Story idea</label>
         <textarea style={{...field,minHeight:80,resize:"vertical"}} value={story} onChange={e=>setStory(e.target.value)} maxLength={600} disabled={rendering}
           placeholder="For example: a small robot finds a lost kite and brings it back to a girl on the hill."/>
+        <button style={{...button,background:"transparent",color:"var(--cyan)",border:"1px solid var(--line)",marginTop:8}} onClick={planShots} disabled={planning||rendering}>
+          {planning?"Planning shots…":shots.length?"Re-plan shots":"Plan shots with AI"}
+        </button>
+        {shots.length>0&&<div style={{marginTop:12}}>
+          <div style={{fontSize:13,color:"var(--dim)",marginBottom:6,fontFamily:"var(--mono)"}}>TIMELINE · {totalSec} s · {shots.length} shot{shots.length===1?"":"s"}</div>
+          <div style={{display:"flex",gap:2,height:8,marginBottom:10}}>
+            {shots.map((s,i)=><div key={i} style={{flex:Math.max(Number(s.seconds)||1,1),background:i%2?"var(--amber)":"var(--cyan)",opacity:.85}}/>)}
+          </div>
+          {shots.map((s,i)=><div key={i} style={{border:"1px solid var(--line-2)",padding:10,marginBottom:8,background:"var(--void)"}}>
+            <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap",fontFamily:"var(--mono)",fontSize:12,color:"var(--amber)"}}>
+              <span>SHOT {String(i+1).padStart(2,"0")}</span>
+              <span style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+                <select value={s.camera} onChange={e=>setShot(i,{camera:e.target.value})} disabled={rendering} style={{...field,marginTop:0,width:"auto",padding:"4px 6px",fontSize:12}}>
+                  <option value="orbit">orbit</option><option value="push">push</option><option value="static">static</option>
+                </select>
+                <input type="number" min={2} max={10} value={s.seconds} onChange={e=>setShot(i,{seconds:Number(e.target.value)})} disabled={rendering} style={{...field,marginTop:0,width:64,padding:"4px 6px",fontSize:12}}/>
+                <button type="button" aria-label={"Move shot "+(i+1)+" up"} onClick={()=>moveShot(i,-1)} disabled={rendering||i===0} style={mini}>↑</button>
+                <button type="button" aria-label={"Move shot "+(i+1)+" down"} onClick={()=>moveShot(i,1)} disabled={rendering||i===shots.length-1} style={mini}>↓</button>
+                <button type="button" aria-label={"Remove shot "+(i+1)} onClick={()=>removeShot(i)} disabled={rendering} style={mini}>✕</button>
+              </span>
+            </div>
+            <textarea style={{...field,marginTop:6,minHeight:56}} value={s.line} maxLength={300} onChange={e=>setShot(i,{line:e.target.value})} disabled={rendering}/>
+          </div>)}
+        </div>}
         <button style={{...button,opacity:rendering?0.6:1}} onClick={makeVideo} disabled={rendering||!!busy}>
           {rendering?"Starting…":"Make the Short"}
         </button>
