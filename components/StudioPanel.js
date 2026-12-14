@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {upload} from "@vercel/blob/client";
+import {readJson,friendlyError} from "../lib/client";
 
 // Studio: upload 3D characters and backgrounds, then make a narrated YouTube Short from them.
 // Files go straight to private storage. Each signed-in user can make one Studio video a day.
@@ -32,10 +33,10 @@ export default function StudioPanel({onClose}){
   async function refresh(){
     try{
       const r=await fetch("/api/studio/list",{credentials:"same-origin"});
-      const j=await r.json();
+      const j=await readJson(r);
       if(r.ok){setFiles(j.files||[]);setUid(j.uid||"");}
       else setError(j.error||"Could not load your files.");
-    }catch{setError("Could not load your files. Check your connection.")}
+    }catch(e){setError(friendlyError(e))}
   }
   useEffect(()=>{refresh()},[]);
 
@@ -77,11 +78,11 @@ export default function StudioPanel({onClose}){
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({character,background,story}),
       });
-      const j=await r.json();
+      const j=await readJson(r);
       if(!r.ok)setError(j.error||"Could not start the video.");
       else setDone("Your Studio video is rendering. It will appear in your YouTube channel as a private Short when it's ready.");
-    }catch{
-      setError("Could not start the video. Check your connection.");
+    }catch(e){
+      setError(friendlyError(e));
     }finally{
       setRendering(false);
     }
