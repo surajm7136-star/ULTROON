@@ -4,11 +4,11 @@ import {useEffect,useState} from "react";
 // Upload a video to the signed-in user's YouTube channel, shown inside the chat page.
 // The file goes straight from this browser to YouTube. Leave the publish time empty to choose privacy now;
 // set a time and YouTube publishes the video by itself then (India time).
-const box={marginTop:12,padding:"16px",borderRadius:16,border:"1px solid #1E2A44",background:"#0E1424",color:"#EEF3FF",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",boxSizing:"border-box",width:"100%"};
-const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid #223",background:"#070B16",color:"#EEF3FF",fontSize:15,marginTop:6,marginBottom:12};
-const label={display:"block",fontSize:13,color:"#8FA0C4"};
-const button={width:"100%",padding:"12px",borderRadius:12,border:"none",background:"linear-gradient(90deg,#FF7A1A,#FFB067)",color:"#111",fontWeight:700,fontSize:16,cursor:"pointer"};
-const link={color:"#3CC8FF"};
+const box={marginTop:12,padding:"16px",borderRadius:16,border:"1px solid var(--line-2)",background:"var(--panel)",color:"var(--ink)",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",boxSizing:"border-box",width:"100%"};
+const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid var(--line)",background:"var(--void)",color:"var(--ink)",fontSize:15,marginTop:6,marginBottom:12};
+const label={display:"block",fontSize:13,color:"var(--dim)"};
+const button={width:"100%",padding:"12px",borderRadius:12,border:"none",background:"var(--amber-grad)",color:"var(--void)",fontWeight:700,fontSize:16,cursor:"pointer"};
+const link={color:"var(--cyan)"};
 
 // Sends the file to YouTube's upload address and reports progress.
 function sendFile(url,file,onProgress){
@@ -85,10 +85,10 @@ export default function UploadPanel({onClose}){
   return <section style={box}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
       <b style={{fontSize:16}}>Upload a video</b>
-      <button type="button" onClick={onClose} aria-label="Close upload" style={{background:"none",border:"none",color:"#8FA0C4",fontSize:20,cursor:"pointer"}}>×</button>
+      <button type="button" onClick={onClose} aria-label="Close upload" style={{background:"none",border:"none",color:"var(--dim)",fontSize:20,cursor:"pointer"}}>×</button>
     </div>
 
-    {user===undefined&&<p style={{color:"#8FA0C4"}}>Checking your sign-in…</p>}
+    {user===undefined&&<p style={{color:"var(--dim)"}}>Checking your sign-in…</p>}
 
     {user===null&&<p>
       Sign in with Google to upload. <a href="/api/google/login" style={link}>Sign in with Google</a>
@@ -103,7 +103,7 @@ export default function UploadPanel({onClose}){
         <input type="file" accept="video/*" disabled={busy}
           onChange={e=>setFile(e.target.files?.[0]||null)} style={{...field,padding:"8px"}}/>
       </label>
-      {file&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-6}}>{file.name} · {(file.size/1048576).toFixed(1)} MB</p>}
+      {file&&<p style={{fontSize:13,color:"var(--dim)",marginTop:-6}}>{file.name} · {(file.size/1048576).toFixed(1)} MB</p>}
 
       <label style={label}>Title
         <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} disabled={busy} style={field}/>
@@ -128,10 +128,10 @@ export default function UploadPanel({onClose}){
       <label style={label}>Publish automatically at (India time, optional)
         <input type="datetime-local" value={publishAt} onChange={e=>setPublishAt(e.target.value)} disabled={busy} style={field}/>
       </label>
-      {publishAt&&<p style={{fontSize:13,color:"#8FA0C4",marginTop:-6}}>The video stays private until then, and YouTube publishes it on its own.</p>}
+      {publishAt&&<p style={{fontSize:13,color:"var(--dim)",marginTop:-6}}>The video stays private until then, and YouTube publishes it on its own.</p>}
 
-      {busy&&<div style={{height:8,borderRadius:6,background:"#070B16",overflow:"hidden",marginBottom:12}}>
-        <div style={{width:progress+"%",height:"100%",background:"#FF7A1A",transition:"width .2s"}}/>
+      {busy&&<div style={{height:8,borderRadius:6,background:"var(--void)",overflow:"hidden",marginBottom:12}}>
+        <div style={{width:progress+"%",height:"100%",background:"var(--amber)",transition:"width .2s"}}/>
       </div>}
 
       <button type="submit" disabled={busy} style={{...button,opacity:busy?0.6:1}}>
