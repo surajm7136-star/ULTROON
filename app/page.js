@@ -33,11 +33,86 @@ function Card({title,action,children}){
   return <section className="ul-card ul-fade">{(title||action)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}</div>}{children}</section>;
 }
 
+const MAX_FILE=25*1024*1024;
+const MAX_INLINE=9*1024*1024;
+const TEXT_EXT=/\.(txt|md|markdown|csv|tsv|json|xml|yaml|yml|log|ini|cfg|conf|html?|css|js|jsx|ts|tsx|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|ps1|bat|toml|env)$/i;
+const ARCHIVE_EXT=/\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i;
+
+function fmtSize(n){return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(1)+" MB"}
+
+// Names the file type from its first bytes, so a file with a wrong or missing extension is still recognised.
+function sniff(bytes){
+  const hex=[...bytes.slice(0,8)].map(b=>b.toString(16).padStart(2,"0")).join("");
+  if(hex.startsWith("504b0304"))return "ZIP archive";
+  if(hex.startsWith("526172211a07"))return "RAR archive";
+  if(hex.startsWith("377abcaf271c"))return "7z archive";
+  if(hex.startsWith("1f8b"))return "gzip archive";
+  if(hex.startsWith("89504e47"))return "PNG image";
+  if(hex.startsWith("ffd8ff"))return "JPEG image";
+  if(hex.startsWith("25504446"))return "PDF document";
+  return "binary data";
+}
+
+// Keeps readable text runs from a binary file (for example a Windows .blg performance log).
+function printableStrings(bytes){
+  const out=[];let cur="";
+  for(const b of bytes){
+    if(b>=32&&b<127)cur+=String.fromCharCode(b);
+    else{if(cur.length>=6)out.push(cur);cur="";}
+    if(out.length>400)break;
+  }
+  if(cur.length>=6&&out.length<=400)out.push(cur);
+  return out.join("\n").slice(0,4000);
+}
+
+function toBase64(file){
+  return new Promise((resolve,reject)=>{
+    const fr=new FileReader();
+    fr.onload=()=>resolve(String(fr.result).split(",")[1]||"");
+    fr.onerror=()=>reject(new Error("Could not read "+file.name));
+    fr.readAsDataURL(file);
+  });
+}
+
+// Reads one picked file into the form the chat sends: text, inline image/PDF, archive note, or binary strings.
+async function readAttachment(file){
+  if(file.size===0)throw new Error(`${file.name} is empty. Save it to your phone's Downloads folder first, then attach it again.`);
+  if(file.size>MAX_FILE)throw new Error(`${file.name} is larger than 25 MB.`);
+  const name=file.name, mime=file.type||"";
+  if(mime.startsWith("image/")||mime==="application/pdf"){
+    if(file.size>MAX_INLINE)throw new Error(`${name} is larger than 9 MB for images and PDFs.`);
+    const data=await toBase64(file);
+    return {name,size:file.size,mime:mime||"application/pdf",kind:"inline",data,label:mime==="application/pdf"?"PDF":"Image"};
+  }
+  if(ARCHIVE_EXT.test(name)){
+    const head=new Uint8Array(await file.slice(0,8).arrayBuffer());
+    const kindLabel=sniff(head);
+    return {name,size:file.size,mime,kind:"note",label:"Archive · "+kindLabel,
+      text:`[Attached archive: ${name} (${fmtSize(file.size)}, ${kindLabel}). Its contents have not been extracted yet, so only the name and size are known.]`};
+  }
+  if(TEXT_EXT.test(name)||mime.startsWith("text/")||mime==="application/json"||mime==="application/xml"){
+    const text=await file.slice(0,200000).text();
+    return {name,size:file.size,mime,kind:"text",text,label:"Text"};
+  }
+  const bytes=new Uint8Array(await file.slice(0,2*1048576).arrayBuffer());
+  return {name,size:file.size,mime,kind:"binary",label:sniff(bytes),text:printableStrings(bytes)};
+}
+
 export default function Home(){
   const [user,setUser]=useState(null),[authChecked,setAuthChecked]=useState(false),[delArm,setDelArm]=useState(false),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
   const [showUpload,setShowUpload]=useState(false);
+  const [files,setFiles]=useState([]),[fileNote,setFileNote]=useState("");
+  async function addFiles(list){
+    setFileNote("");
+    const picked=Array.from(list||[]);
+    const room=8-files.length;
+    if(picked.length>room&&room>=0)setFileNote(`You can attach up to 8 files at a time. Only the first ${Math.max(room,0)} were added.`);
+    for(const f of picked.slice(0,Math.max(room,0))){
+      try{const a=await readAttachment(f);setFiles(cur=>[...cur,a])}catch(e){setFileNote(e.message)}
+    }
+  }
   const [showStudio,setShowStudio]=useState(false);
   const [name,setName]=useState(""),[nameIn,setNameIn]=useState("");
   const [dash,setDash]=useState({loading:false,google:null,channel:"",videos:[],events:[],error:""});
@@ -226,8 +301,8 @@ export default function Home(){
     speakNative(say);
   }
 
-  async function ask(q){
-    if(!q.trim())return;
+  async function ask(q,atts=[]){
+    if(!q.trim()&&!atts.length)return;
     // Local command words are handled on the phone, without a server call.
     const word=q.trim().toLowerCase().replace(/[.!?]+$/,"");
     if(word==="stop"||word==="be quiet"||word==="silence"){stopVoice();setState("idle");setCap("Stopped.");return}
@@ -236,11 +311,11 @@ export default function Home(){
       return;
     }
     if(!user){setCap("Sign in with Google in Settings first.");setView("settings");return}
-    setState("thinking");setCap(q);
+    setState("thinking");setCap(q.trim()?q:"Attached "+atts.map(a=>a.name).join(", "));
     try{
-      const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,history:hist.current})});
+      const r=await fetch("/api/chat",{method:"POST",body:JSON.stringify({message:q,history:hist.current,attachments:atts.map(({name,size,mime,kind,text,data})=>({name,size,mime,kind,text,data}))})});
       const d=await r.json();if(!r.ok)throw new Error(d.error);
-      hist.current=[...hist.current,{role:"user",text:q},{role:"model",text:d.reply}].slice(-40);
+      hist.current=[...hist.current,{role:"user",text:q.trim()?q:"(attached files)"},{role:"model",text:d.reply}].slice(-40);
       lastReply.current=d.reply;
       setCap(d.reply);
       addHistory(q,d.reply,d.actions?.length||0);
@@ -370,10 +445,18 @@ export default function Home(){
   const initial=(name||user?.name||"U").trim()[0]?.toUpperCase()||"U";
 
   const composer=(
-    <form className="ul-composer" onSubmit={e=>{e.preventDefault();ask(txt);setTxt("")}}>
-      <input className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder="Ask Ultron…" aria-label="Ask Ultron"/>
-      <button className="ul-chip primary" type="submit">Send</button>
-    </form>
+    <div className="ul-composer-wrap">
+      {files.length>0&&<div className="ul-files">{files.map((f,i)=>(
+        <span key={i} className="ul-file"><b>{f.name}</b><span className="ul-hint">{f.label} · {fmtSize(f.size)}</span>
+          <button type="button" aria-label={`Remove ${f.name}`} onClick={()=>setFiles(c=>c.filter((_,j)=>j!==i))}>✕</button></span>
+      ))}</div>}
+      {fileNote&&<div className="ul-hint" role="status">{fileNote}</div>}
+      <form className="ul-composer" onSubmit={e=>{e.preventDefault();if(!txt.trim()&&!files.length)return;ask(txt,files);setTxt("");setFiles([])}}>
+        <label className="ul-chip" title="Attach any file" style={{cursor:"pointer"}}>📎<input type="file" multiple style={{display:"none"}} onChange={e=>{addFiles(e.target.files);e.target.value=""}}/></label>
+        <input className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder={files.length?"Ask about the files…":"Ask Ultron…"} aria-label="Ask Ultron"/>
+        <button className="ul-chip primary" type="submit">Send</button>
+      </form>
+    </div>
   );
 
   const videosBody=dash.loading?<p className="ul-dim">Loading…</p>
@@ -445,6 +528,7 @@ input,button,textarea{font:inherit}
 .ul-cap{width:100%;max-width:560px;text-align:center;margin:4px 0;padding:14px 18px;border-radius:22px;border:1px solid rgba(255,255,255,.12);background:rgba(14,20,36,.72);font-weight:600;min-height:48px;white-space:pre-wrap;line-height:1.5;box-sizing:border-box;animation:ulFade .4s ease both}
 .ul-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0}
 .ul-composer{display:flex;gap:8px;width:100%;max-width:560px}
+.ul-composer-wrap{width:100%;max-width:560px}.ul-files{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.ul-file{display:inline-flex;gap:6px;align-items:center;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);font-size:12px}.ul-file button{background:none;border:none;color:inherit;cursor:pointer;padding:0 2px}
 .ul-input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(255,255,255,.14);padding:11px 13px;background:rgba(8,12,24,.65);color:#EEF3FF;outline:none;transition:border-color .2s,box-shadow .2s}
 .ul-input:focus{border-color:rgba(60,200,255,.6);box-shadow:0 0 0 3px rgba(60,200,255,.15)}
 .ul-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
