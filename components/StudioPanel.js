@@ -2,7 +2,8 @@
 import {useEffect,useState} from "react";
 import {upload} from "@vercel/blob/client";
 
-// Studio: upload 3D characters and backgrounds for the video maker. Files go straight to private storage.
+// Studio: upload 3D characters and backgrounds, then make a narrated YouTube Short from them.
+// Files go straight to private storage. Each signed-in user can make one Studio video a day.
 const box={marginTop:12,padding:"16px",borderRadius:16,border:"1px solid #1E2A44",background:"#0E1424",color:"#EEF3FF",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",boxSizing:"border-box",width:"100%"};
 const field={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid #223",background:"#070B16",color:"#EEF3FF",fontSize:14,marginTop:6,marginBottom:12};
 const label={display:"block",fontSize:13,color:"#8FA0C4"};
@@ -15,13 +16,18 @@ function kind(name){
   if(/\.(png|jpe?g|webp)$/.test(n))return "image";
   return null;
 }
+const shortName=p=>p.replace(/^studio\/[^/]+\/(character|background)\//,"");
 
 export default function StudioPanel({onClose}){
   const [files,setFiles]=useState([]);
+  const [uid,setUid]=useState("");
   const [busy,setBusy]=useState("");
   const [error,setError]=useState("");
   const [done,setDone]=useState("");
-  const [uid,setUid]=useState("");
+  const [character,setCharacter]=useState("");
+  const [background,setBackground]=useState("");
+  const [story,setStory]=useState("");
+  const [rendering,setRendering]=useState(false);
 
   async function refresh(){
     try{
@@ -33,12 +39,15 @@ export default function StudioPanel({onClose}){
   }
   useEffect(()=>{refresh()},[]);
 
-  async function send(file,role){
+  const characters=files.filter(f=>f.pathname.includes("/character/"));
+  const backgrounds=files.filter(f=>f.pathname.includes("/background/"));
+
+  async function sendFile(file,role){
     setError("");setDone("");
     if(!uid)return setError("Still loading your account. Try again in a moment.");
     const type=kind(file.name);
     if(role==="character"&&type!=="model")return setError("A character must be a .glb or .gltf file.");
-    if(role==="background"&&type!=="image"&&type!=="model")return setError("A background must be an image or a .glb/.gltf scene.");
+    if(role==="background"&&!type)return setError("A background must be an image, or a .glb/.gltf scene.");
     if(file.size>MAX)return setError("That file is larger than 500 MB.");
     setBusy(`Uploading ${file.name}…`);
     try{
@@ -56,6 +65,27 @@ export default function StudioPanel({onClose}){
     }
   }
 
+  async function makeVideo(){
+    setError("");setDone("");
+    if(!character||!background)return setError("Choose a character and a background.");
+    if(story.trim().length<10)return setError("Write a short story idea of at least a few words.");
+    setRendering(true);
+    try{
+      const r=await fetch("/api/studio/render",{
+        method:"POST",credentials:"same-origin",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({character,background,story}),
+      });
+      const j=await r.json();
+      if(!r.ok)setError(j.error||"Could not start the video.");
+      else setDone("Your Studio video is rendering. It will appear in your YouTube channel as a private Short when it's ready.");
+    }catch{
+      setError("Could not start the video. Check your connection.");
+    }finally{
+      setRendering(false);
+    }
+  }
+
   return (
     <div style={box}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
@@ -64,24 +94,45 @@ export default function StudioPanel({onClose}){
       </div>
       <p style={{fontSize:13,color:"#8FA0C4",margin:"8px 0 0"}}>Upload 3D characters (.glb or .gltf) and backgrounds (an image, or a .glb/.gltf scene). Files up to 500 MB.</p>
 
-      <label style={label}>Character</label>
+      <label style={label}>Upload a character</label>
       <input type="file" accept=".glb,.gltf" style={field} disabled={!!busy}
-        onChange={e=>{const f=e.target.files?.[0];if(f)send(f,"character");e.target.value="";}}/>
+        onChange={e=>{const f=e.target.files?.[0];if(f)sendFile(f,"character");e.target.value="";}}/>
 
-      <label style={label}>Background</label>
+      <label style={label}>Upload a background</label>
       <input type="file" accept=".glb,.gltf,image/png,image/jpeg,image/webp" style={field} disabled={!!busy}
-        onChange={e=>{const f=e.target.files?.[0];if(f)send(f,"background");e.target.value="";}}/>
+        onChange={e=>{const f=e.target.files?.[0];if(f)sendFile(f,"background");e.target.value="";}}/>
 
       {busy&&<div style={{fontSize:14,color:"#3CC8FF",marginBottom:8}}>{busy}</div>}
-      {done&&<div style={{fontSize:14,color:"#7CE38B",marginBottom:8}}>{done}</div>}
-      {error&&<div style={{fontSize:14,color:"#FF8A8A",marginBottom:8}}>{error}</div>}
 
-      <div style={{marginTop:12}}>
+      <div style={{marginTop:12,paddingTop:12,borderTop:"1px solid #1E2A44"}}>
+        <strong style={{fontSize:15}}>Make a Short</strong>
+        <label style={label}>Character</label>
+        <select style={field} value={character} onChange={e=>setCharacter(e.target.value)} disabled={rendering}>
+          <option value="">Choose a character</option>
+          {characters.map(f=><option key={f.pathname} value={f.pathname}>{shortName(f.pathname)}</option>)}
+        </select>
+        <label style={label}>Background</label>
+        <select style={field} value={background} onChange={e=>setBackground(e.target.value)} disabled={rendering}>
+          <option value="">Choose a background</option>
+          {backgrounds.map(f=><option key={f.pathname} value={f.pathname}>{shortName(f.pathname)}</option>)}
+        </select>
+        <label style={label}>Story idea</label>
+        <textarea style={{...field,minHeight:80,resize:"vertical"}} value={story} onChange={e=>setStory(e.target.value)} maxLength={600} disabled={rendering}
+          placeholder="For example: a small robot finds a lost kite and brings it back to a girl on the hill."/>
+        <button style={{...button,opacity:rendering?0.6:1}} onClick={makeVideo} disabled={rendering||!!busy}>
+          {rendering?"Starting…":"Make the Short"}
+        </button>
+      </div>
+
+      {done&&<div style={{fontSize:14,color:"#7CE38B",marginTop:10}}>{done}</div>}
+      {error&&<div style={{fontSize:14,color:"#FF8A8A",marginTop:10}}>{error}</div>}
+
+      <div style={{marginTop:14}}>
         <div style={{fontSize:13,color:"#8FA0C4",marginBottom:6}}>Your files</div>
         {files.length===0&&<div style={{fontSize:14,color:"#8FA0C4"}}>No files yet.</div>}
         {files.map(f=>(
           <div key={f.pathname} style={{fontSize:14,padding:"6px 0",borderTop:"1px solid #1E2A44"}}>
-            {f.pathname.replace(/^studio\/[^/]+\//,"")} <span style={{color:"#8FA0C4"}}>· {(f.size/1048576).toFixed(1)} MB</span>
+            {f.pathname.includes("/character/")?"Character: ":"Background: "}{shortName(f.pathname)} <span style={{color:"#8FA0C4"}}>· {(f.size/1048576).toFixed(1)} MB</span>
           </div>
         ))}
       </div>
