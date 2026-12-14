@@ -4,6 +4,7 @@ import StudioShowcase from "../../components/StudioShowcase";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../../lib/client";
 import {renderCharacterThumb} from "../../lib/thumbs";
+import {loadJSZip} from "../../lib/jszip";
 
 const CSS=`
 *{box-sizing:border-box}
@@ -137,12 +138,46 @@ export default function StudioPage(){
   const backgrounds=useMemo(()=>files.filter(f=>f.pathname.includes("/background/")),[files]);
   const list=tab==="character"?characters:backgrounds;
 
+  // A zip folder: every .glb (or image, for backgrounds) inside it is uploaded as its own item.
+  async function addZip(file,role){
+    if(file.size>300*1024*1024)return setMsg({text:"That zip is larger than 300 MB. Split it into smaller zips.",ok:false});
+    setUploading(`Opening ${file.name}…`);
+    try{
+      const JSZip=await loadJSZip();
+      const zip=await JSZip.loadAsync(file);
+      const want=role==="character"?/\.glb$/i:/\.(glb|png|jpe?g|webp)$/i;
+      const picks=Object.values(zip.files).filter(e=>{
+        if(e.dir||e.name.startsWith("__MACOSX/"))return false;
+        const base=e.name.split("/").pop();
+        return base&&!base.startsWith(".")&&want.test(base);
+      });
+      if(!picks.length){
+        setMsg({text:role==="character"?"No .glb model found in that zip. Export the character as .glb, then zip it again.":"No image or .glb found in that zip.",ok:false});
+        return;
+      }
+      const mime=n=>{const l=n.toLowerCase();return l.endsWith(".glb")?"model/gltf-binary":l.endsWith(".png")?"image/png":l.endsWith(".webp")?"image/webp":"image/jpeg"};
+      let added=0;
+      for(const e of picks){
+        const name=e.name.split("/").pop();
+        setUploading(`Uploading ${name} (${added+1} of ${picks.length})…`);
+        const blob=await e.async("blob");
+        await upload(`studio/${uid}/${role}/${name}`,new Blob([blob],{type:mime(name)}),{access:"private",handleUploadUrl:"/api/studio/upload",contentType:mime(name)});
+        added++;
+      }
+      setMsg({text:`Added ${added} file${added===1?"":"s"} from ${file.name}.`,ok:true});
+      await refresh();
+    }catch(e){setMsg({text:e.message||"Could not open that zip.",ok:false});}
+    finally{setUploading("");}
+  }
+
   async function addFile(file,role){
     setMsg({text:"",ok:true});
     if(!uid)return setMsg({text:"Still loading your account. Try again in a moment.",ok:false});
     if(file.size===0)return setMsg({text:"That file is empty. Save it to your phone's Downloads folder first, then choose it again.",ok:false});
     if(file.size>500*1024*1024)return setMsg({text:"That file is larger than 500 MB.",ok:false});
     const lower=file.name.toLowerCase();
+    if(lower.endsWith(".zip"))return addZip(file,role);
+    if(/\.(rar|7z)$/.test(lower))return setMsg({text:"Rar and 7z folders are not supported in Studio yet. Zip the folder and try again.",ok:false});
     const model=/\.(glb|gltf)$/.test(lower), image=/\.(png|jpe?g|webp)$/.test(lower);
     if(role==="character"&&!model)return setMsg({text:"A character must be a .glb or .gltf file.",ok:false});
     if(role==="background"&&!model&&!image)return setMsg({text:"A background must be an image, or a .glb/.gltf scene.",ok:false});
