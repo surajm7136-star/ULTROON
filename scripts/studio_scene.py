@@ -207,17 +207,20 @@ pset.normal_factor = 0.4
 pset.factor_random = 0.6
 psys_mod.particle_system.settings = pset
 
-scene.use_nodes = True
-nt = scene.node_tree
-nt.nodes.clear()
-rl = nt.nodes.new("CompositorNodeRLayers")
-glare = nt.nodes.new("CompositorNodeGlare")
-glare.glare_type = "FOG_GLOW"
-glare.threshold = 0.8
-glare.mix = -0.5
-comp = nt.nodes.new("CompositorNodeComposite")
-nt.links.new(rl.outputs["Image"], glare.inputs["Image"])
-nt.links.new(glare.outputs["Image"], comp.inputs["Image"])
+try:
+    scene.use_nodes = True
+    nt = scene.node_tree
+    nt.nodes.clear()
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    glare = nt.nodes.new("CompositorNodeGlare")
+    glare.glare_type = "FOG_GLOW"
+    glare.threshold = 0.8
+    glare.mix = -0.5
+    comp = nt.nodes.new("CompositorNodeComposite")
+    nt.links.new(rl.outputs["Image"], glare.inputs["Image"])
+    nt.links.new(glare.outputs["Image"], comp.inputs["Image"])
+except Exception as e:
+    print("EFFECTS SKIPPED (glow):", e)
 
 print("RENDERING", frames, "frames at", W, "x", H)
 bpy.ops.render.render(animation=True)

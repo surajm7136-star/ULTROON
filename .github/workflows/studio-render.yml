@@ -26,6 +26,9 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg blender
           pip install edge-tts requests
+      - name: Give Blender's Python numpy
+        run: |
+          blender -b --python-expr "import bpy,subprocess;py=bpy.app.binary_path_python;subprocess.check_call([py,'-m','ensurepip','--upgrade']);subprocess.check_call([py,'-m','pip','install','--quiet','numpy'])"
       - name: Render and upload the Studio video
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
