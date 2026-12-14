@@ -52,7 +52,7 @@ export default function StudioShowcase({character,background,status,onStatus}){
 
       const controls=new OrbitControls(camera,renderer.domElement);
       controls.enableDamping=true; controls.enablePan=false;
-      controls.minDistance=2.5; controls.maxDistance=9;
+      controls.minDistance=3.8; controls.maxDistance=9;  // at 3.8 m a 1.8 m character always fits the frame
       controls.target.set(0,1,0); controls.update();
 
       const holder=new THREE.Group(); scene.add(holder); // the character lives here
@@ -128,6 +128,10 @@ export default function StudioShowcase({character,background,status,onStatus}){
           model.position.set(-c.x,-box.min.y,-c.z);
           holder.add(model);
           holder.position.set(0,0,0);
+          // Every character opens with the same framing, so its size on screen depends only on its real height.
+          camera.position.set(0,1.5,6);
+          controls.target.set(0,1,0);
+          controls.update();
           mixer=null;
           model.userData.hasClip=gltf.animations.length>0;
           if(gltf.animations.length){mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();}
