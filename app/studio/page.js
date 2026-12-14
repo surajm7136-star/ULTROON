@@ -96,6 +96,10 @@ export default function StudioPage(){
     if(!uid)return setMsg({text:"Still loading your account. Try again in a moment.",ok:false});
     if(file.size===0)return setMsg({text:"That file is empty. Save it to your phone's Downloads folder first, then choose it again.",ok:false});
     if(file.size>500*1024*1024)return setMsg({text:"That file is larger than 500 MB.",ok:false});
+    const lower=file.name.toLowerCase();
+    const model=/\.(glb|gltf)$/.test(lower), image=/\.(png|jpe?g|webp)$/.test(lower);
+    if(role==="character"&&!model)return setMsg({text:"A character must be a .glb or .gltf file.",ok:false});
+    if(role==="background"&&!model&&!image)return setMsg({text:"A background must be an image, or a .glb/.gltf scene.",ok:false});
     setUploading(`Uploading ${file.name}…`);
     try{
       await upload(`studio/${uid}/${role}/${file.name}`,file,{access:"private",handleUploadUrl:"/api/studio/upload",contentType:file.type||"application/octet-stream"});
