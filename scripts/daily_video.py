@@ -1,26 +1,27 @@
-"""Daily video: a narrated ~30 second clip on the topic in video/topic.txt, uploaded to YouTube in one attempt.
+"""Daily short story video: a narrated ~30 second story with text cards, uploaded to YouTube in one attempt.
 
 Pipeline (runs once, from GitHub Actions):
-  1. Gemini writes a short narration and four scene prompts for the topic.
+  1. Gemini writes a short story narration and five caption lines for the topic.
   2. edge-tts reads the narration (free, no key).
-  3. The Hugging Face LTX-Video Space makes four 8-second clips (text-to-video).
-  4. ffmpeg joins the clips, cuts them to the narration length and adds the voice.
+  3. ffmpeg renders five 6-second text cards on coloured backgrounds (no GPU needed).
+  4. ffmpeg joins the cards, cuts them to the narration length and adds the voice.
   5. The video is uploaded to the owner's channel with a synthetic-media label.
 Any failure stops the run. There are no retries, so the daily quota is never used twice.
 """
-import asyncio, json, os, subprocess, sys, tempfile, time
+import asyncio, json, os, subprocess, sys, tempfile, textwrap, time
 from pathlib import Path
 
 import edge_tts
 import requests
-from gradio_client import Client
 
 ROOT = Path(__file__).resolve().parent.parent
 TOPIC = os.environ.get("TOPIC", "").strip() or (ROOT / "video" / "topic.txt").read_text(encoding="utf-8").strip()
-SCENES = 2  # two clips keep each run inside the free ZeroGPU quota
-CLIP_SECONDS = 8
+CARDS = 5
+CARD_SECONDS = 6
 VOICE = "en-US-AndrewNeural"
-SPACE = "Lightricks/ltx-video-distilled"
+PRIVACY = "private"  # test run: change to "public" once the test video looks right
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+COLORS = ["0x1d3557", "0x2a9d8f", "0x6d597a", "0xb5542d", "0x264653"]
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 
 
@@ -36,10 +37,12 @@ def gemini_script(topic):
     # The URL adds "models/" itself, so accept the model ID with or without that prefix.
     model = need("GEMINI_MODEL").removeprefix("models/").strip()
     prompt = (
-        f"Write a {SCENES * CLIP_SECONDS}-second narration (about {SCENES * CLIP_SECONDS * 2} words) and exactly {SCENES} short visual scene prompts "
-        f"for a video about: {topic}. Return only JSON: "
-        '{"title": "under 80 characters", "narration": "...", "scenes": ["...", "..."]}. '
-        "Scene prompts describe a single calm, real-looking shot with no text on screen."
+        f"Write a 30-second short story (about 75 words) about: {topic}. "
+        f"Split the story into exactly {CARDS} short lines, one per on-screen card, each under 12 words. "
+        "Return only JSON: "
+        '{"title": "under 80 characters", "narration": "the full story in one paragraph", '
+        '"cards": ["line 1", "line 2", "line 3", "line 4", "line 5"]}. '
+        "Keep the story calm, warm and easy to follow."
     )
     r = requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -51,7 +54,7 @@ def gemini_script(topic):
         sys.exit(f"Gemini refused the request ({r.status_code}): {r.text[:300]}")
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     data = json.loads(text.replace("```json", "").replace("```", "").strip())
-    if len(data.get("scenes", [])) != SCENES or not data.get("narration"):
+    if len(data.get("cards", [])) != CARDS or not data.get("narration"):
         sys.exit("Gemini returned an unexpected script")
     return data
 
@@ -68,33 +71,21 @@ def audio_seconds(path):
     return float(out.strip())
 
 
-def make_clips(scenes, workdir):
-    need("HF_TOKEN")  # gradio_client reads the token from the HF_TOKEN environment variable
-    client = Client(SPACE)
+def make_cards(lines, workdir):
+    """One text card per line: a coloured background with the line centred on it."""
     clips = []
-    for i, scene in enumerate(scenes):
-        result = client.predict(
-            prompt=scene,
-            negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted, text, watermark",
-            input_image_filepath=None,
-            input_video_filepath=None,
-            height_ui=512,
-            width_ui=704,
-            mode="text-to-video",
-            duration_ui=CLIP_SECONDS,
-            ui_frames_to_use=9,
-            seed_ui=42 + i,
-            randomize_seed=True,
-            ui_guidance_scale=1,
-            improve_texture_flag=True,
-            api_name="/text_to_video",
+    for i, line in enumerate(lines):
+        text_file = Path(workdir) / f"card{i}.txt"
+        text_file.write_text(textwrap.fill(line, width=30), encoding="utf-8")
+        dest = Path(workdir) / f"card{i}.mp4"
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "lavfi",
+             "-i", f"color=c={COLORS[i % len(COLORS)]}:s=704x512:r=24:d={CARD_SECONDS}",
+             "-vf", f"drawtext=fontfile={FONT}:textfile={text_file}:fontsize=34:fontcolor=white"
+                    ":x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=12",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(dest)],
+            check=True, capture_output=True,
         )
-        video = result[0] if isinstance(result, (list, tuple)) else result
-        video_path = video.get("video") if isinstance(video, dict) else video
-        if not video_path or not Path(video_path).exists():
-            sys.exit(f"Space returned no video for scene {i + 1}")
-        dest = Path(workdir) / f"clip{i}.mp4"
-        Path(dest).write_bytes(Path(video_path).read_bytes())
         clips.append(dest)
     return clips
 
@@ -128,7 +119,7 @@ def upload(path, title, description):
     size = os.path.getsize(path)
     meta = {
         "snippet": {"title": title[:95], "description": description[:4000], "categoryId": "22"},
-        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True},
+        "status": {"privacyStatus": PRIVACY, "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True},
     }
     start = requests.post(
         UPLOAD_URL,
@@ -172,8 +163,8 @@ def main():
         with tempfile.TemporaryDirectory() as work:
             voice = str(Path(work) / "voice.mp3")
             asyncio.run(make_voice(script["narration"], voice))
-            seconds = min(audio_seconds(voice), SCENES * CLIP_SECONDS)
-            clips = make_clips(script["scenes"], work)
+            seconds = min(audio_seconds(voice), CARDS * CARD_SECONDS)
+            clips = make_cards(script["cards"], work)
             final = str(Path(work) / "final.mp4")
             join(clips, voice, seconds, final)
             video_id = upload(final, title, script["narration"])
