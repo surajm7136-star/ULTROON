@@ -3,6 +3,7 @@ import {useEffect,useMemo,useState} from "react";
 import StudioShowcase from "../../components/StudioShowcase";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../../lib/client";
+import {renderCharacterThumb} from "../../lib/thumbs";
 
 const CSS=`
 *{box-sizing:border-box}
@@ -58,6 +59,10 @@ textarea.field{min-height:90px;resize:vertical}
 .upload{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border:1px dashed var(--cyan);color:var(--cyan);cursor:pointer;font-family:var(--head);font-weight:600;font-size:15px;letter-spacing:.08em;text-transform:uppercase;transition:background .2s,box-shadow .2s}
 .upload:hover{background:rgba(34,211,238,.08);box-shadow:0 0 18px rgba(34,211,238,.25)}
 .upload input{display:none}
+.thumb img{image-rendering:auto}
+.cardbtn{margin-top:8px;width:100%;padding:8px;border:1px solid var(--danger);background:transparent;color:var(--danger);font-family:var(--head);font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;clip-path:var(--chamfer);transition:background .2s,color .2s}
+.cardbtn:hover{background:rgba(255,107,107,.12)}
+.cardbtn.arm{background:var(--danger);color:var(--void)}
 @media (prefers-reduced-motion:reduce){.aurora,.title,.btn,.fab,.glass,.card,.head{animation:none!important}}
 `;
 
@@ -76,6 +81,8 @@ export default function StudioPage(){
   const [busy,setBusy]=useState(false);
   const [uploading,setUploading]=useState("");
   const [openMake,setOpenMake]=useState(false);
+  const [thumbs,setThumbs]=useState({});
+  const [armed,setArmed]=useState("");
 
   async function refresh(){
     try{
@@ -86,6 +93,43 @@ export default function StudioPage(){
     }catch(e){setMsg({text:friendlyError(e),ok:false});}
   }
   useEffect(()=>{refresh()},[]);
+
+  // Character pictures: drawn once in the browser, then kept on this device so they show without redrawing.
+  useEffect(()=>{
+    let cancelled=false;
+    (async()=>{
+      for(const f of files){
+        if(cancelled)return;
+        if(!f.pathname.includes("/character/")||!/\.(glb|gltf)$/i.test(f.pathname))continue;
+        const key="ul-thumb:"+f.pathname;
+        let src=null;
+        try{src=localStorage.getItem(key)}catch{}
+        if(!src){
+          try{
+            src=await renderCharacterThumb(`/api/studio/file?path=${encodeURIComponent(f.pathname)}`);
+            try{localStorage.setItem(key,src)}catch{}
+          }catch{src=null}
+        }
+        if(src&&!cancelled)setThumbs(t=>({...t,[f.pathname]:src}));
+      }
+    })();
+    return()=>{cancelled=true};
+  },[files]);
+
+  async function removeFile(path){
+    setMsg({text:"",ok:true});
+    setArmed("");
+    try{
+      const r=await fetch("/api/studio/delete",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
+      const j=await readJson(r);
+      if(!r.ok)throw new Error(j.error||"Could not delete that file.");
+      if(character===path)setCharacter("");
+      if(background===path)setBackground("");
+      try{localStorage.removeItem("ul-thumb:"+path)}catch{}
+      setMsg({text:`${pathName(path)} was deleted.`,ok:true});
+      await refresh();
+    }catch(e){setMsg({text:friendlyError(e),ok:false});}
+  }
 
   const characters=useMemo(()=>files.filter(f=>f.pathname.includes("/character/")),[files]);
   const backgrounds=useMemo(()=>files.filter(f=>f.pathname.includes("/background/")),[files]);
@@ -160,10 +204,16 @@ export default function StudioPage(){
                 <div key={f.pathname} className={`card ${on?"on":""}`} style={{animationDelay:`${i*60}ms`}}
                   onClick={()=>tab==="character"?setCharacter(f.pathname):setBackground(f.pathname)}>
                   <div className="thumb">
-                    {pic?<img alt="" src={`/api/studio/file?path=${encodeURIComponent(f.pathname)}`}/>:(tab==="character"?"3D":"🌌")}
+                    {pic?<img alt="" src={`/api/studio/file?path=${encodeURIComponent(f.pathname)}`}/>
+                      :thumbs[f.pathname]?<img alt="" src={thumbs[f.pathname]}/>
+                      :(tab==="character"?"3D":"🌌")}
                   </div>
                   <div className="name">{pathName(f.pathname)}</div>
                   <div className="meta">{(f.size/1048576).toFixed(1)} MB{on?" · on stage":""}</div>
+                  <button type="button" className={`cardbtn ${armed===f.pathname?"arm":""}`}
+                    onClick={e=>{e.stopPropagation();if(armed===f.pathname)removeFile(f.pathname);else setArmed(f.pathname);}}>
+                    {armed===f.pathname?"Tap again to delete":"Delete"}
+                  </button>
                 </div>
               );
             })}
