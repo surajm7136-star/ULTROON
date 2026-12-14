@@ -17,8 +17,8 @@ from gradio_client import Client
 
 ROOT = Path(__file__).resolve().parent.parent
 TOPIC = os.environ.get("TOPIC", "").strip() or (ROOT / "video" / "topic.txt").read_text(encoding="utf-8").strip()
-SCENES = 2  # two clips keep each run inside the free ZeroGPU quota
-CLIP_SECONDS = 8
+SCENES = 1  # test: one short clip
+CLIP_SECONDS = 3  # test: 3-second clip
 VOICE = "en-US-AndrewNeural"
 SPACE = "Lightricks/ltx-video-distilled"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
@@ -38,7 +38,7 @@ def gemini_script(topic):
     prompt = (
         f"Write a {SCENES * CLIP_SECONDS}-second narration (about {SCENES * CLIP_SECONDS * 2} words) and exactly {SCENES} short visual scene prompts "
         f"for a video about: {topic}. Return only JSON: "
-        '{"title": "under 80 characters", "narration": "...", "scenes": ["...", "..."]}. '
+        '{"title": "under 80 characters", "narration": "...", "scenes": ["..."]}. '
         "Scene prompts describe a single calm, real-looking shot with no text on screen."
     )
     r = requests.post(
