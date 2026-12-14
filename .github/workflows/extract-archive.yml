@@ -1,0 +1,34 @@
+name: Extract archive
+
+# Started by Ultron when someone attaches a rar, 7z or other archive in chat.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Archive job id from Ultron"
+        required: true
+
+concurrency:
+  group: extract-archive-${{ github.event.inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install 7-Zip (reads rar, 7z, zip and tar)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y p7zip-full p7zip-rar
+      - run: pip install requests
+      - name: Extract and report back
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          ULTRON_URL: ${{ secrets.ULTRON_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: python scripts/extract_archive.py
