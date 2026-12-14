@@ -15,11 +15,39 @@ async function gem(system,text){
   if(!r.ok)throw new Error(d.error?.message||"Gemini error "+r.status);
   return (d.candidates?.[0]?.content?.parts||[]).map(p=>p.text).filter(Boolean).join("");
 }
+
+// Turns the files the phone read (text, inline images/PDFs, or readable text from binaries) into Gemini parts.
+// Limits the total size so one request can't run past the model's input limit.
+const MAX_TOTAL_CHARS=18e6;
+function attachmentParts(atts){
+  if(!Array.isArray(atts))return [];
+  let total=0;const parts=[];
+  for(const a of atts.slice(0,8)){
+    const name=String(a?.name||"file").slice(0,120);
+    if(a?.kind==="inline"&&typeof a.data==="string"){
+      total+=a.data.length;
+      if(total>MAX_TOTAL_CHARS)throw new Error("The attached files are too large together. Attach fewer or smaller files.");
+      parts.push({text:`[Attached file: ${name} (${String(a.mime||"unknown type")})]`});
+      parts.push({inlineData:{mimeType:String(a.mime||"application/octet-stream"),data:a.data}});
+    }else if(a?.kind==="text"&&typeof a.text==="string"){
+      const t=a.text.slice(0,200000);
+      total+=t.length;
+      if(total>MAX_TOTAL_CHARS)throw new Error("The attached files are too large together. Attach fewer or smaller files.");
+      parts.push({text:`[Attached file: ${name}]\n${t}${a.text.length>t.length?"\n[The file was cut short to fit.]":""}`});
+    }else if((a?.kind==="binary"||a?.kind==="note")&&typeof a.text==="string"){
+      const t=a.text.slice(0,4000);
+      total+=t.length;
+      parts.push({text:`[Attached file: ${name}]\n${t}`});
+    }
+  }
+  return parts;
+}
+
 export async function POST(req){
   const uid=await currentUid(req);
   if(!uid)return Response.json({error:"Sign in to talk to Ultron."},{status:401});
   try{await spend(uid,"chat")}catch(e){return Response.json({error:e.message},{status:e.status||500})}
-  const {message,history=[]}=await req.json();
+  const {message="",history=[],attachments=[]}=await req.json();
   const memories=await getMemories(uid);
   if(!process.env.GEMINI_API_KEY||!process.env.GEMINI_MODEL)return Response.json({error:"Gemini key or model missing in env vars"},{status:500});
   const sv=message.match(/^\s*(?:save|log)\s+(?:this\s+)?call\s*[:\-–]?\s*([\s\S]*)$/i);
@@ -65,7 +93,10 @@ export async function POST(req){
   const owner=isOwner(uid);
   const OWNER_ONLY=new Set(["set_youtube_automation","run_youtube_now","update_video","daily_video_status","make_video"]);
   const tools=[{functionDeclarations:allDecls.filter(d=>owner||!OWNER_ONLY.has(d.name))}];
-  const contents=[...history.slice(-10).map(h=>({role:h.role,parts:[{text:h.text}]})),{role:"user",parts:[{text:message}]}];
+  let fileParts=[];
+  try{fileParts=attachmentParts(attachments)}catch(e){return Response.json({error:e.message},{status:400})}
+  const userParts=[...fileParts,{text:message||"Please read the attached files and tell me what they contain."}];
+  const contents=[...history.slice(-10).map(h=>({role:h.role,parts:[{text:h.text}]})),{role:"user",parts:userParts}];
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent`,{method:"POST",headers:{"x-goog-api-key":process.env.GEMINI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,tools})});
   const d=await r.json();
   if(!r.ok)return Response.json({error:d.error?.message||"Gemini error "+r.status},{status:r.status});
