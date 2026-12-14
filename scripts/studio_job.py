@@ -81,10 +81,32 @@ async def make_voice(text, path):
     await edge_tts.Communicate(text, VOICE).save(path)
 
 
-def run_blender(character, background, frames_dir, style, frames):
+def shot_frames(shots):
+    """Frames and camera for each shot, so the camera changes at every cut."""
+    return [{"frames": int(s["seconds"]) * FPS, "camera": s["camera"]} for s in shots]
+
+
+def srt_text(shots):
+    """Captions: one cue per shot, timed to the shot."""
+    def stamp(sec):
+        ms = int(round(sec * 1000))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02}:{m:02}:{s:02},{ms:03}"
+    cues, t = [], 0
+    for i, s in enumerate(shots, 1):
+        a, b = t, t + int(s["seconds"])
+        t = b
+        body = "\n".join(textwrap.wrap(s["line"], 32)) or " "
+        cues.append(f"{i}\n{stamp(a)} --> {stamp(b)}\n{body}\n")
+    return "\n".join(cues)
+
+
+def run_blender(character, background, frames_dir, style, frames, schedule_path=None):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", character, background or "-", frames_dir,
-           str(frames), str(FPS), style]
+           str(frames), str(FPS), style] + ([schedule_path] if schedule_path else [])
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600)
     tail = "\n".join(res.stdout.splitlines()[-25:])
     print(tail)
@@ -93,15 +115,19 @@ def run_blender(character, background, frames_dir, style, frames):
         sys.exit("Blender could not render the scene. The log above shows where it stopped.")
 
 
-def join(frames_dir, voice, out, frames):
+def join(frames_dir, voice, out, frames, srt_path=None):
     seconds = frames / FPS
     fade_out = max(seconds - 0.5, 0)
+    vf = [f"fade=t=in:st=0:d=0.5", f"fade=t=out:st={fade_out:.2f}:d=0.5"]
+    if srt_path:
+        # Captions sit low on the frame. The file is read from its own folder, so no path escaping is needed.
+        vf.insert(0, "subtitles=captions.srt:force_style='Fontsize=13,Alignment=2,MarginV=150,Outline=2,Shadow=1'")
     subprocess.run(
         ["ffmpeg", "-y", "-framerate", str(FPS), "-i", os.path.join(frames_dir, "frame_%04d.png"),
          "-i", voice, "-t", f"{seconds:.2f}",
-         "-vf", f"fade=t=in:st=0:d=0.5,fade=t=out:st={fade_out:.2f}:d=0.5",
+         "-vf", ",".join(vf),
          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", out],
-        check=True, capture_output=True,
+        check=True, capture_output=True, cwd=os.path.dirname(srt_path) if srt_path else None,
     )
 
 
@@ -158,11 +184,19 @@ def main():
             background = download("background", os.path.join(work, "background" + os.path.splitext(job["background"])[1].lower()))
             frames_dir = os.path.join(work, "frames")
             os.makedirs(frames_dir)
-            run_blender(character, background, frames_dir, script["style"], frames)
+            sched_path = srt_path = None
+            if shots:
+                sched_path = os.path.join(work, "schedule.json")
+                with open(sched_path, "w") as fh:
+                    json.dump(shot_frames(shots), fh)
+                srt_path = os.path.join(work, "captions.srt")
+                with open(srt_path, "w", encoding="utf-8") as fh:
+                    fh.write(srt_text(shots))
+            run_blender(character, background, frames_dir, script["style"], frames, sched_path)
             voice = os.path.join(work, "voice.mp3")
             asyncio.run(make_voice(script["narration"], voice))
             final = os.path.join(work, "final.mp4")
-            join(frames_dir, voice, final, frames)
+            join(frames_dir, voice, final, frames, srt_path)
             description = textwrap.shorten(script["narration"], width=900, placeholder="…") + "\n\nMade in Ultron Studio."
             video_id = upload(final, title, description)
     except SystemExit as e:

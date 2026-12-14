@@ -8,7 +8,7 @@
 - The background is an image (shown as a backdrop) or a .glb/.gltf scene.
 - The camera moves in the chosen style ("orbit" or "push"), and the scene gets glow and sparkles.
 """
-import math, os, random, sys
+import json, math, os, random, sys
 
 import bpy
 from mathutils import Vector
@@ -16,6 +16,11 @@ from mathutils import Vector
 argv = sys.argv[sys.argv.index("--") + 1:]
 character, background, out_dir = argv[0], argv[1], argv[2]
 frames, fps, style = int(argv[3]), int(argv[4]), argv[5]
+# Optional 7th argument: a JSON file with one camera per shot, from the storyboard.
+schedule = None
+if len(argv) > 6 and os.path.exists(argv[6]):
+    with open(argv[6]) as fh:
+        schedule = json.load(fh)
 W, H = 540, 960
 random.seed(7)
 
@@ -167,10 +172,25 @@ track.target = target
 track.track_axis = "TRACK_NEGATIVE_Z"
 track.up_axis = "UP_Y"
 
+def camera_at(f):
+    """Camera style and progress (0 to 1) for frame f. With a storyboard, each shot has its own camera."""
+    if not schedule:
+        return style, (f - 1) / max(frames - 1, 1)
+    start = 1
+    for shot in schedule:
+        n = max(int(shot["frames"]), 1)
+        if f < start + n:
+            return shot["camera"], (f - start) / max(n - 1, 1)
+        start += n
+    return schedule[-1]["camera"], 1.0
+
 for f in range(1, frames + 1):
-    t = (f - 1) / max(frames - 1, 1)
-    if style == "push":
+    cam_style, t = camera_at(f)
+    if cam_style == "push":
         radius = 6.0 + (3.6 - 6.0) * t
+        angle = 0.0
+    elif cam_style == "static":
+        radius = 4.6
         angle = 0.0
     else:  # orbit
         radius = 4.6
