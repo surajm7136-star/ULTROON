@@ -12,7 +12,7 @@ export async function GET(req){
   const snap=await db().collection("studio_jobs").doc(id).get();
   if(!snap.exists)return Response.json({error:"Unknown job"},{status:404});
   const d=snap.data();
-  return Response.json({id,uid:d.uid,character:d.character,background:d.background,story:d.story,status:d.status,scale:d.scale||1});
+  return Response.json({id,uid:d.uid,character:d.character,background:d.background,story:d.story,status:d.status,scale:d.scale||1,cast:d.cast||[]});
 }
 
 export async function POST(req){

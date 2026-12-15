@@ -1,10 +1,11 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import StudioShowcase from "../../components/StudioShowcase";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../../lib/client";
 import {renderCharacterThumb} from "../../lib/thumbs";
 import {loadJSZip} from "../../lib/jszip";
+import {VOICES,DEFAULT_VOICE} from "../../lib/studioVoices";
 
 const CSS=`
 *{box-sizing:border-box}
@@ -70,18 +71,48 @@ textarea.field{min-height:90px;resize:vertical}
 .sizereset:disabled{opacity:.4;cursor:default}
 .cardbtn.arm{background:var(--danger);color:var(--void)}
 @media (prefers-reduced-motion:reduce){.aurora,.title,.btn,.fab,.glass,.card,.head{animation:none!important}}
+
+.back{display:inline-block;color:var(--ice);font-family:var(--head);font-size:14px;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;border:1px solid var(--line);padding:6px 10px;clip-path:var(--chamfer);background:none;cursor:pointer}
+.back:hover{border-color:var(--cyan);color:var(--cyan)}
+.topnav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.castbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);background:rgba(34,211,238,.05);color:var(--ink);font-family:var(--head);font-size:15px;letter-spacing:.05em;cursor:pointer;clip-path:var(--chamfer)}
+.chip.on{border-color:var(--amber);color:var(--amber);box-shadow:0 0 12px rgba(245,158,11,.25)}
+.chip .pos{font-family:var(--mono);font-size:11px;color:var(--dim)}
+.chip .x{background:none;border:0;color:var(--danger);cursor:pointer;font-size:16px;line-height:1;padding:0 2px}
+.stagectl{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:600px){.stagectl{grid-template-columns:1fr}}
+.stagectl label{display:block}
+.sel{width:100%;margin-top:6px;padding:10px 12px;background:rgba(5,8,11,.88);color:var(--ink);border:1px solid var(--line);font-size:15px;font-family:var(--body)}
+.talkrow{grid-column:1/-1;display:flex;gap:8px}
+.talkrow .field{margin-top:0}
+.minibtn{padding:10px 14px;border:1px solid var(--cyan);background:rgba(34,211,238,.08);color:var(--cyan);font-family:var(--head);font-size:14px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;clip-path:var(--chamfer);white-space:nowrap}
+.minibtn:disabled{opacity:.4;cursor:default}
+.cardrow{display:flex;gap:6px;margin-top:8px}
+.cardrow .cardbtn{margin-top:0;flex:1}
+.cardbtn.ghost{border-color:var(--line);color:var(--ice)}
+.cardbtn.ghost:hover{background:rgba(34,211,238,.08)}
+.badge{font-family:var(--mono);font-size:11px;color:var(--amber)}
+.renamebox{display:flex;gap:6px;margin-top:8px}
+.renamebox input{flex:1;min-width:0;padding:7px 8px;background:rgba(5,8,11,.9);border:1px solid var(--cyan);color:var(--ink);font-size:14px}
+.renamebox button{padding:6px 8px;border:1px solid var(--cyan);background:transparent;color:var(--cyan);font-family:var(--head);font-size:12px;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 `;
 
 const pathName=p=>p.replace(/^studio\/[^/]+\/(character|background)\//,"");
 const isImage=p=>/\.(png|jpe?g|webp)$/i.test(p);
+const MAX_CAST=3;
+const SIZE_KEY="ul-size";
 
 export default function StudioPage(){
   const [files,setFiles]=useState([]);
   const [uid,setUid]=useState("");
   const [tab,setTab]=useState("character");
-  const [character,setCharacter]=useState("");
+  const [cast,setCast]=useState([]);          // character paths on stage, in order (up to 3)
+  const [focus,setFocus]=useState("");        // the character whose voice and emote are edited
+  const [clips,setClips]=useState({});        // path -> emote (animation clip) names
   const [background,setBackground]=useState("");
   const [story,setStory]=useState("");
+  const [talk,setTalk]=useState("");
   const [status,setStatus]=useState("");
   const [msg,setMsg]=useState({text:"",ok:true});
   // Messages clear themselves after 8 seconds, so an old one cannot stay on screen.
@@ -91,7 +122,9 @@ export default function StudioPage(){
   const [openMake,setOpenMake]=useState(false);
   const [thumbs,setThumbs]=useState({});
   const [armed,setArmed]=useState("");
+  const [editing,setEditing]=useState(null);  // { path, text } while renaming a file
   const [size,setSize]=useState(1);
+  const stageRef=useRef(null);
 
   async function refresh(){
     try{
@@ -101,7 +134,21 @@ export default function StudioPage(){
       else setMsg({text:j.error||"Could not load your files.",ok:false});
     }catch(e){setMsg({text:friendlyError(e),ok:false});}
   }
-  useEffect(()=>{setMsg({text:"",ok:true});refresh()},[]);
+  useEffect(()=>{setMsg({text:"",ok:true});refresh();},[]);
+
+  // The size is remembered on this device. A failure just means the default.
+  useEffect(()=>{
+    let v=1;
+    try{v=Number(localStorage.getItem(SIZE_KEY))||1}catch{}
+    setSize(Math.min(3,Math.max(0.3,v)));
+  },[]);
+  function changeSize(v){
+    setSize(v);
+    try{localStorage.setItem(SIZE_KEY,String(v))}catch{}
+  }
+
+  // Keep the focused character on stage: if it was removed, focus the first one left.
+  useEffect(()=>{if(!cast.includes(focus))setFocus(cast[0]||"");},[cast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Character pictures: drawn once in the browser, then kept on this device so they show without redrawing.
   useEffect(()=>{
@@ -125,6 +172,33 @@ export default function StudioPage(){
     return()=>{cancelled=true};
   },[files]);
 
+  const characters=useMemo(()=>files.filter(f=>f.pathname.includes("/character/")),[files]);
+  const backgrounds=useMemo(()=>files.filter(f=>f.pathname.includes("/background/")),[files]);
+  const list=tab==="character"?characters:backgrounds;
+  const fileBy=p=>files.find(f=>f.pathname===p);
+  const labelOf=f=>f?.name||pathName(f?.pathname||"");
+
+  // Saves a name, voice or emote for one file and updates the list at once.
+  async function saveMeta(path,patch){
+    try{
+      const r=await fetch("/api/studio/meta",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({path,...patch})});
+      const j=await readJson(r);
+      if(!r.ok)throw new Error(j.error||"Could not save that.");
+      setFiles(fs=>fs.map(f=>f.pathname!==path?f:{
+        ...f,
+        ...("name" in patch?{name:j.saved.name||""}:{}),
+        ...("voice" in patch?{voice:j.saved.voice||""}:{}),
+        ...("emote" in patch?{emote:j.saved.emote||""}:{}),
+      }));
+    }catch(e){setMsg({text:friendlyError(e),ok:false});}
+  }
+
+  async function saveName(path){
+    const text=editing?.text||"";
+    setEditing(null);
+    await saveMeta(path,{name:text});
+  }
+
   async function removeFile(path){
     setMsg({text:"",ok:true});
     setArmed("");
@@ -132,17 +206,20 @@ export default function StudioPage(){
       const r=await fetch("/api/studio/delete",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
       const j=await readJson(r);
       if(!r.ok)throw new Error(j.error||"Could not delete that file.");
-      if(character===path)setCharacter("");
+      setCast(c=>c.filter(p=>p!==path));
       if(background===path)setBackground("");
       try{localStorage.removeItem("ul-thumb2:"+path)}catch{}
-      setMsg({text:`${pathName(path)} was deleted.`,ok:true});
+      setMsg({text:`${labelOf(fileBy(path))} was deleted.`,ok:true});
       await refresh();
     }catch(e){setMsg({text:friendlyError(e),ok:false});}
   }
 
-  const characters=useMemo(()=>files.filter(f=>f.pathname.includes("/character/")),[files]);
-  const backgrounds=useMemo(()=>files.filter(f=>f.pathname.includes("/background/")),[files]);
-  const list=tab==="character"?characters:backgrounds;
+  function toggleCast(path){
+    if(cast.includes(path)){setCast(c=>c.filter(p=>p!==path));return;}
+    if(cast.length>=MAX_CAST)return setMsg({text:`Up to ${MAX_CAST} characters on stage. Take one off first.`,ok:false});
+    setCast(c=>[...c,path]);
+    setFocus(path);
+  }
 
   // A zip folder: every .glb (or image, for backgrounds) inside it is uploaded as its own item.
   async function addZip(file,role){
@@ -196,28 +273,29 @@ export default function StudioPage(){
     finally{setUploading("");}
   }
 
-  // Each character remembers its own size on this device (a convenience, so a failure just means the default).
-  useEffect(()=>{
-    if(!character)return;
-    let v=1;
-    try{v=Number(localStorage.getItem("ul-scale:"+character))||1}catch{}
-    setSize(Math.min(3,Math.max(0.3,v)));
-  },[character]);
+  // Ultron's preview of the focused character's voice and emote.
+  const focusFile=fileBy(focus);
+  const focusClips=clips[focus]||[];
+  const emoteChoice=focusFile?.emote||"";
+  const emoteOptions=[...new Set([...focusClips,...(emoteChoice?[emoteChoice]:[])])];
 
-  function changeSize(v){
-    setSize(v);
-    try{localStorage.setItem("ul-scale:"+character,String(v))}catch{}
+  function playEmote(){ if(focus)stageRef.current?.play(focus,emoteChoice||undefined); }
+  function say(){
+    const t=talk.trim();
+    if(!focus||!t)return;
+    stageRef.current?.say(focus,t);
+    setTalk("");
   }
 
   async function makeShort(){
     setMsg({text:"",ok:true});
-    if(!character||!background)return setMsg({text:"Choose a character and a background first.",ok:false});
+    if(!cast.length||!background)return setMsg({text:"Put at least one character on stage and choose a background first.",ok:false});
     if(story.trim().length<10)return setMsg({text:"Write a short story idea of at least a few words.",ok:false});
     setBusy(true);
     try{
-      const r=await fetch("/api/studio/render",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({character,background,story,scale:size})});
+      const r=await fetch("/api/studio/render",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({characters:cast,background,story,scale:size})});
       const j=await readJson(r);
-      setMsg(r.ok?{text:"Rendering started. Your private Short will appear in YouTube Studio when it's ready.",ok:true}:{text:j.error||"Could not start the video.",ok:false});
+      setMsg(r.ok?{text:"Rendering started. Your Short will appear in the video library when it's ready.",ok:true}:{text:j.error||"Could not start the video.",ok:false});
     }catch(e){setMsg({text:friendlyError(e),ok:false});}
     finally{setBusy(false);}
   }
@@ -228,10 +306,14 @@ export default function StudioPage(){
       <div className="aurora"/>
       <div className="stars"/>
       <div className="wrap">
+        <nav className="topnav">
+          <a className="back" href="/">← Ultron chat</a>
+          <a className="back" href="/studio/videos">▦ Video library</a>
+        </nav>
         <div className="head">
           <div>
             <h1 className="title">Ultron Studio</h1>
-            <p className="sub">Place your characters on stage, choose a world, then make a Short.</p>
+            <p className="sub">Put up to three characters on stage, choose a world, then make a Short.</p>
           </div>
           <label className="upload">
             + Add file
@@ -241,11 +323,51 @@ export default function StudioPage(){
         </div>
 
         <section className="glass" style={{padding:12}}>
-          <StudioShowcase character={character} background={background} status={status} onStatus={setStatus} scale={size}/>
-          {character&&(
+          <StudioShowcase ref={stageRef} cast={cast} focus={focus} background={background} status={status}
+            onStatus={setStatus} scale={size} onClips={(p,names)=>setClips(c=>({...c,[p]:names}))}/>
+
+          {cast.length>0&&(
+            <>
+              <div className="castbar">
+                {cast.map((p,i)=>(
+                  <span key={p} className={`chip ${focus===p?"on":""}`}>
+                    <button type="button" onClick={()=>setFocus(p)} style={{all:"unset",cursor:"pointer"}}>
+                      {labelOf(fileBy(p))} <span className="pos">#{i+1}</span>
+                    </button>
+                    <button type="button" className="x" aria-label="Take off stage" onClick={()=>setCast(c=>c.filter(x=>x!==p))}>×</button>
+                  </span>
+                ))}
+              </div>
+
+              {focus&&(
+                <div className="stagectl">
+                  <label className="sub">Voice for {labelOf(focusFile)}
+                    <select className="sel" value={focusFile?.voice||DEFAULT_VOICE}
+                      onChange={e=>saveMeta(focus,{voice:e.target.value})}>
+                      {VOICES.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="sub">Emote
+                    <select className="sel" value={emoteChoice} onChange={e=>saveMeta(focus,{emote:e.target.value})}>
+                      <option value="">Random or tap to react</option>
+                      {emoteOptions.map(n=><option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </label>
+                  <div className="talkrow" style={{gridColumn:"1/-1"}}>
+                    <button type="button" className="minibtn" onClick={playEmote}>▶ Play emote</button>
+                    <input className="field" maxLength={200} value={talk} placeholder="Type a line for this character to say"
+                      onChange={e=>setTalk(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")say();}}/>
+                    <button type="button" className="minibtn" onClick={say} disabled={!talk.trim()}>Say</button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {cast.length>0&&(
             <div className="sizebar">
               <span className="sub">Size</span>
-              <input type="range" min="0.3" max="3" step="0.05" value={size} aria-label="Character size"
+              <input type="range" min="0.3" max="3" step="0.05" value={size} aria-label="Size of everyone on stage"
                 onChange={e=>changeSize(Number(e.target.value))}/>
               <span className="sizeval">{size.toFixed(2)}×</span>
               <button type="button" className="sizereset" onClick={()=>changeSize(1)} disabled={size===1}>Reset</button>
@@ -263,22 +385,42 @@ export default function StudioPage(){
           {list.length===0&&<div className="empty">No {tab==="character"?"characters":"backgrounds"} yet. Use “+ Add file” to upload one.</div>}
           <div className="grid">
             {list.map((f,i)=>{
-              const on=(tab==="character"?character:background)===f.pathname;
-              const pic=!(tab==="character")&&isImage(f.pathname);
+              const isChar=tab==="character";
+              const pos=cast.indexOf(f.pathname);
+              const on=isChar?pos>=0:background===f.pathname;
+              const pic=!isChar&&isImage(f.pathname);
+              const renaming=editing?.path===f.pathname;
               return (
                 <div key={f.pathname} className={`card ${on?"on":""}`} style={{animationDelay:`${i*60}ms`}}
-                  onClick={()=>tab==="character"?setCharacter(f.pathname):setBackground(f.pathname)}>
+                  onClick={()=>isChar?toggleCast(f.pathname):setBackground(f.pathname)}>
                   <div className="thumb">
                     {pic?<img alt="" src={`/api/studio/file?path=${encodeURIComponent(f.pathname)}`}/>
                       :thumbs[f.pathname]?<img alt="" src={thumbs[f.pathname]}/>
-                      :(tab==="character"?"3D":"🌌")}
+                      :(isChar?"3D":"🌌")}
                   </div>
-                  <div className="name">{pathName(f.pathname)}</div>
-                  <div className="meta">{(f.size/1048576).toFixed(1)} MB{on?" · on stage":""}</div>
-                  <button type="button" className={`cardbtn ${armed===f.pathname?"arm":""}`}
-                    onClick={e=>{e.stopPropagation();if(armed===f.pathname)removeFile(f.pathname);else setArmed(f.pathname);}}>
-                    {armed===f.pathname?"Tap again to delete":"Delete"}
-                  </button>
+                  {renaming?(
+                    <div className="renamebox" onClick={e=>e.stopPropagation()}>
+                      <input autoFocus maxLength={40} value={editing.text} aria-label="New name"
+                        onChange={e=>setEditing({path:f.pathname,text:e.target.value})}
+                        onKeyDown={e=>{if(e.key==="Enter")saveName(f.pathname);if(e.key==="Escape")setEditing(null);}}/>
+                      <button type="button" onClick={()=>saveName(f.pathname)}>Save</button>
+                    </div>
+                  ):(
+                    <div className="name">{labelOf(f)}</div>
+                  )}
+                  <div className="meta">
+                    {(f.size/1048576).toFixed(1)} MB
+                    {isChar&&pos>=0?<span className="badge"> · on stage #{pos+1}</span>:null}
+                    {!isChar&&on?<span className="badge"> · in use</span>:null}
+                  </div>
+                  <div className="cardrow" onClick={e=>e.stopPropagation()}>
+                    <button type="button" className="cardbtn ghost"
+                      onClick={()=>setEditing({path:f.pathname,text:f.name||pathName(f.pathname)})}>Rename</button>
+                    <button type="button" className={`cardbtn ${armed===f.pathname?"arm":""}`}
+                      onClick={()=>{if(armed===f.pathname)removeFile(f.pathname);else setArmed(f.pathname);}}>
+                      {armed===f.pathname?"Tap again":"Delete"}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -288,15 +430,15 @@ export default function StudioPage(){
         {openMake&&(
           <section className="glass make" style={{marginTop:18}}>
             <h3>Make a Short</h3>
-            <p className="sub" style={{margin:"0 0 6px"}}>Uses the character and background you picked on stage. One Short per day.</p>
+            <p className="sub" style={{margin:"0 0 6px"}}>Uses the characters on stage and the background you picked. One Short per day.</p>
             <div className="row">
               <div>
-                <div className="sub">Character</div>
-                <div className="name" style={{padding:"8px 0"}}>{character?pathName(character):"None selected"}</div>
+                <div className="sub">Characters</div>
+                <div className="name" style={{padding:"8px 0"}}>{cast.length?cast.map(p=>labelOf(fileBy(p))).join(", "):"None on stage"}</div>
               </div>
               <div>
                 <div className="sub">Background</div>
-                <div className="name" style={{padding:"8px 0"}}>{background?pathName(background):"None selected"}</div>
+                <div className="name" style={{padding:"8px 0"}}>{background?labelOf(fileBy(background)):"None selected"}</div>
               </div>
             </div>
             <textarea className="field" maxLength={600} value={story} onChange={e=>setStory(e.target.value)}

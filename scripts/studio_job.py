@@ -67,8 +67,8 @@ def gemini_script(story):
     return data
 
 
-def download(which, dest):
-    r = requests.get(f"{BASE}/api/studio/asset", params={"id": JOB, "which": which}, headers=auth(), stream=True, timeout=900)
+def download(which, dest, index=0):
+    r = requests.get(f"{BASE}/api/studio/asset", params={"id": JOB, "which": which, "index": index}, headers=auth(), stream=True, timeout=900)
     if not r.ok:
         sys.exit(f"Could not download the {which} file ({r.status_code}): {r.text[:200]}")
     with open(dest, "wb") as f:
@@ -77,13 +77,13 @@ def download(which, dest):
     return dest
 
 
-async def make_voice(text, path):
-    await edge_tts.Communicate(text, VOICE).save(path)
+async def make_voice(text, path, voice):
+    await edge_tts.Communicate(text, voice or VOICE).save(path)
 
 
-def run_blender(character, background, frames_dir, style, scale=1.0):
+def run_blender(cast_file, background, frames_dir, style, scale=1.0):
     scene = HERE / "studio_scene.py"
-    cmd = ["blender", "-b", "-P", str(scene), "--", character, background or "-", frames_dir,
+    cmd = ["blender", "-b", "-P", str(scene), "--", cast_file, background or "-", frames_dir,
            str(FRAMES), str(FPS), style, str(scale)]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600)
     tail = "\n".join(res.stdout.splitlines()[-25:])
@@ -145,15 +145,23 @@ def main():
             title = (title + " #Shorts")[:100]
         print("Title:", title, "| style:", script["style"])
         with tempfile.TemporaryDirectory() as work:
-            char_ext = os.path.splitext(job["character"])[1].lower() or ".glb"
-            character = download("character", os.path.join(work, "character" + char_ext))
+            # Up to three characters. Each has its own emote; the first character's voice narrates.
+            cast = (job.get("cast") or [{"path": job["character"]}])[:3]
+            cast_files = []
+            for i, c in enumerate(cast):
+                ext = os.path.splitext(c["path"])[1].lower() or ".glb"
+                path = download("character", os.path.join(work, f"character{i}{ext}"), index=i)
+                cast_files.append({"file": path, "emote": c.get("emote", "")})
+            cast_json = os.path.join(work, "cast.json")
+            with open(cast_json, "w", encoding="utf-8") as f:
+                json.dump(cast_files, f)
             background = download("background", os.path.join(work, "background" + os.path.splitext(job["background"])[1].lower()))
             frames_dir = os.path.join(work, "frames")
             os.makedirs(frames_dir)
             scale = min(3.0, max(0.3, float(job.get("scale") or 1.0)))
-            run_blender(character, background, frames_dir, script["style"], scale)
+            run_blender(cast_json, background, frames_dir, script["style"], scale)
             voice = os.path.join(work, "voice.mp3")
-            asyncio.run(make_voice(script["narration"], voice))
+            asyncio.run(make_voice(script["narration"], voice, cast[0].get("voice", "")))
             final = os.path.join(work, "final.mp4")
             join(frames_dir, voice, final)
             description = textwrap.shorten(script["narration"], width=900, placeholder="…") + "\n\nMade in Ultron Studio."
