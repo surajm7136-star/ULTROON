@@ -35,8 +35,8 @@ function Row({icon,title,hint,children}){
     <div className="ul-row-x">{children}</div>
   </div>;
 }
-function Card({title,action,tag,children}){
-  return <section className="ul-card ul-fade">{(title||action||tag)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}{tag&&<span className="ul-idx">{tag}</span>}</div>}{children}</section>;
+function Card({title,action,tag,children,id}){
+  return <section id={id} className="ul-card ul-fade">{(title||action||tag)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}{tag&&<span className="ul-idx">{tag}</span>}</div>}{children}</section>;
 }
 
 const MAX_FILE=25*1024*1024;
@@ -234,6 +234,17 @@ export default function Home(){
   const [seenAt,setSeenAt]=useState(null);
   useEffect(()=>{let v=null;try{v=Number(localStorage.getItem("ul-seen"))||null}catch{}setSeenAt(v||Date.now())},[]);
   useEffect(()=>{if(view==="chat"&&seenAt!=null){const n=Date.now();setSeenAt(n);try{localStorage.setItem("ul-seen",String(n))}catch{}}},[view]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Notifications: dismissed ids and the time the list was last opened.
+  const [dismissed,setDismissed]=useState([]);
+  const [notesSeen,setNotesSeen]=useState(0);
+  useEffect(()=>{try{setDismissed(JSON.parse(localStorage.getItem("ul-dismissed")||"[]")||[])}catch{}try{setNotesSeen(Number(localStorage.getItem("ul-notes-seen"))||Date.now())}catch{setNotesSeen(Date.now())}},[]);
+  function dismissNote(id){const n=[...dismissed,id].slice(-100);setDismissed(n);try{localStorage.setItem("ul-dismissed",JSON.stringify(n))}catch{}}
+  function restoreNotes(){setDismissed([]);try{localStorage.removeItem("ul-dismissed")}catch{}}
+  function toggleNotes(){
+    const open=menu!=="notif";
+    setMenu(open?"notif":"");
+    if(open){const n=Date.now();setNotesSeen(n);try{localStorage.setItem("ul-notes-seen",String(n))}catch{}}
+  }
   const [showUpload,setShowUpload]=useState(false);
   const [files,setFiles]=useState([]),[fileNote,setFileNote]=useState("");
   async function addFiles(list){
@@ -599,6 +610,15 @@ export default function Home(){
   const unread=view==="chat"||seenAt==null?0:history.filter(h=>h.t>seenAt).length;
   const badgeOf=v=>v==="chat"&&unread?(unread>9?"9+":String(unread)):v==="settings"&&authChecked&&!user?"!":"";
   const navIndex=Math.max(0,NAV.findIndex(([v])=>v===view));
+  // Live states first (they are true right now), then actions Ultron ran. Each has a severity tone.
+  const sysNotes=[];
+  if(authChecked&&!user)sysNotes.push({id:"sys-signin",tone:"warning",title:"Not signed in",hint:"Sign in with Google so your memories and connections are saved.",go:"settings",t:0});
+  if(user&&dash.google===false)sysNotes.push({id:"sys-google",tone:"info",title:"Google not connected",hint:"Connect to see your YouTube videos and calendar.",go:"settings",t:0});
+  if(inApp&&nat&&!nat.notificationAccess)sysNotes.push({id:"sys-notif-access",tone:"info",title:"Notification access is off",hint:"Allow it so Ultron can hear your notifications.",go:"settings",t:0});
+  const actionNotes=history.filter(h=>h.actions).slice(0,5).map(h=>({id:"act-"+h.id,tone:"success",title:h.q,hint:"Action run",t:h.t}));
+  const notes=[...sysNotes,...actionNotes].filter(n=>!dismissed.includes(n.id));
+  const isNew=n=>n.t>0&&n.t>notesSeen;
+  const bellCount=notes.filter(n=>n.t===0||isNew(n)).length;
   const stateLabel={idle:"Ready",listening:"Listening…",thinking:"Thinking…",speaking:"Speaking…"}[state];
   const total=history.length;
   const last=history[0];
@@ -682,13 +702,19 @@ export default function Home(){
       <span className="ul-sys">SYS-01 · <b>{user?"ONLINE":"OFFLINE"}</b></span>
       <span style={{flex:1}}/>
       <div className="ul-rel">
-        <button className="ul-icon" aria-label="Notifications" onClick={()=>setMenu(menu==="notif"?"":"notif")}>
-          🔔
+        <button className="ul-icon" aria-label={`Notifications${bellCount?`, ${bellCount} to review`:""}`} onClick={toggleNotes}>
+          🔔{bellCount>0&&<span className="ul-badge-n" aria-hidden="true">{bellCount>9?"9+":bellCount}</span>}
         </button>
-        {menu==="notif"&&<div className="ul-pop ul-fade">
-          <h4>Recent actions</h4>
-          {history.filter(h=>h.actions).slice(0,5).map(h=><div key={h.id} className="ul-pop-row"><span>{h.q}</span><span className="ul-hint">{ago(h.t)}</span></div>)}
-          {!history.some(h=>h.actions)&&<p className="ul-dim">Actions Ultron runs for you appear here.</p>}
+        {menu==="notif"&&<div className="ul-pop ul-fade" role="dialog" aria-label="Notifications">
+          <h4>Notifications</h4>
+          {notes.length?notes.map(n=><div key={n.id} className={`ul-note ul-tone-${n.tone}${isNew(n)?" new":""}`}>
+            <div className="ul-note-main"><b>{n.title}</b><span className="ul-hint">{n.hint}{n.t?` · ${ago(n.t)}`:""}</span></div>
+            <div className="ul-note-x">
+              {n.go&&<button className="ul-chip" onClick={()=>{setView(n.go);setMenu("")}}>Open</button>}
+              <button className="ul-chip" aria-label={`Dismiss: ${n.title}`} onClick={()=>dismissNote(n.id)}>✕</button>
+            </div>
+          </div>):<p className="ul-dim">Nothing needs your attention. Actions Ultron runs for you appear here.</p>}
+          {dismissed.length>0&&<div className="ul-actions"><button className="ul-chip" onClick={restoreNotes}>Show dismissed ({dismissed.length})</button></div>}
         </div>}
       </div>
       <div className="ul-rel">
@@ -852,7 +878,11 @@ export default function Home(){
       </div>}
 
       {!gated&&view==="settings"&&<div className="ul-single ul-fade">
-        <Card title="Account">
+        <nav className="ul-jump" aria-label="Settings sections">
+          {[["set-account","Account"],["set-voice-src","Ultron voice"],["set-voice","Voice"],...(inApp&&nat?[["set-orb","Orb"]]:[]),["set-data","Data"],["set-about","About"]].map(([id,label])=>
+            <button key={id} className="ul-chip" onClick={()=>document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"})}>{label}</button>)}
+        </nav>
+        <Card id="set-account" title="Account">
           {user?<Row icon="👤" title={user.name||user.email||"Signed in"} hint={user.email||"Signed in with Google."}>
             <button className="ul-chip" onClick={signOut}>Sign out</button>
           </Row>:<Row icon="🔑" title="Sign in" hint="Sign in with Google. Your memories, Google connection and voice choice are saved to your account.">
@@ -873,7 +903,7 @@ export default function Home(){
           </Row>
         </Card>
 
-        <Card title="Ultron voice">
+        <Card id="set-voice-src" title="Ultron voice">
           <div className="ul-seg" role="group" aria-label="Voice source">
             {[["auto","Auto"],["cloud","Cloud voices"],["phone","Phone voices"]].map(([k,l])=>
               <button key={k} className={"ul-seg-b"+(vsel.kind===k?" on":"")} onClick={()=>chooseKind(k)}>{l}</button>)}
@@ -907,7 +937,7 @@ export default function Home(){
           {voiceMsg&&<p className="ul-hint" style={{fontSize:13,marginTop:8}}>{voiceMsg}</p>}
         </Card>
 
-        <Card title="Voice">
+        <Card id="set-voice" title="Voice">
           <Row icon="🔊" title="Voice replies" hint="Ultron speaks its answers aloud.">
             <Toggle on={!muted} label="Voice replies" onChange={v=>{setMuted(!v);if(!v)stopVoice()}}/>
           </Row>
@@ -931,7 +961,7 @@ export default function Home(){
           </>}
         </Card>
 
-        {inApp&&nat&&<Card title="Floating orb and phone">
+        {inApp&&nat&&<Card id="set-orb" title="Floating orb and phone">
           <Row icon="🔮" title="Floating orb" hint={nat.overlayAllowed?"Shows Ultron over other apps.":"Needs the 'Display over other apps' permission. Turning it on asks for it."}>
             <Toggle on={nat.orbOn} label="Floating orb" onChange={v=>{window.UltronNative?.setOrb?.(v);setTimeout(refreshNative,700)}}/>
           </Row>
@@ -975,12 +1005,21 @@ export default function Home(){
           <div className="ul-actions"><button className="ul-chip" onClick={resetMenu}>Reset menu</button></div>
         </Card>}
 
-        <Card title="Data">
+        <Card id="set-data" title="Data">
           <Row icon="🗂" title="Chat history" hint={`${total} command${total===1?"":"s"} saved in this browser.`}>
             <button className="ul-chip danger" onClick={clearHistory} disabled={!total}>Clear history</button>
           </Row>
           <Row icon="⬇️" title="Export history" hint={inApp?"Export is available in the browser.":"Download your history as a file."}>
             <button className="ul-chip" onClick={exportHistory} disabled={!total||inApp}>Export</button>
+          </Row>
+        </Card>
+
+        <Card id="set-about" title="About">
+          <Row icon="ℹ️" title="Ultron" hint="A voice and chat assistant with a floating orb, your memories, and your Google account in one place.">
+            <a className="ul-chip" href="/privacy">Privacy policy</a>
+          </Row>
+          <Row icon="🎬" title="Studio" hint="Make Shorts from your own characters and backgrounds, and see every video you made.">
+            <a className="ul-chip" href="/studio">Open Studio</a>
           </Row>
         </Card>
       </div>}
