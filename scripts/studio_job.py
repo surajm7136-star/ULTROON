@@ -81,10 +81,10 @@ async def make_voice(text, path):
     await edge_tts.Communicate(text, VOICE).save(path)
 
 
-def run_blender(character, background, frames_dir, style):
+def run_blender(character, background, frames_dir, style, scale=1.0):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", character, background or "-", frames_dir,
-           str(FRAMES), str(FPS), style]
+           str(FRAMES), str(FPS), style, str(scale)]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600)
     tail = "\n".join(res.stdout.splitlines()[-25:])
     print(tail)
@@ -150,7 +150,8 @@ def main():
             background = download("background", os.path.join(work, "background" + os.path.splitext(job["background"])[1].lower()))
             frames_dir = os.path.join(work, "frames")
             os.makedirs(frames_dir)
-            run_blender(character, background, frames_dir, script["style"])
+            scale = min(3.0, max(0.3, float(job.get("scale") or 1.0)))
+            run_blender(character, background, frames_dir, script["style"], scale)
             voice = os.path.join(work, "voice.mp3")
             asyncio.run(make_voice(script["narration"], voice))
             final = os.path.join(work, "final.mp4")

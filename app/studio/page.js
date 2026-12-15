@@ -63,6 +63,11 @@ textarea.field{min-height:90px;resize:vertical}
 .thumb img{image-rendering:auto}
 .cardbtn{margin-top:8px;width:100%;padding:8px;border:1px solid var(--danger);background:transparent;color:var(--danger);font-family:var(--head);font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;clip-path:var(--chamfer);transition:background .2s,color .2s}
 .cardbtn:hover{background:rgba(255,107,107,.12)}
+.sizebar{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.sizebar input{flex:1;min-width:140px;accent-color:var(--cyan)}
+.sizeval{font-family:var(--mono);font-size:13px;color:var(--ink);min-width:52px;text-align:right}
+.sizereset{padding:6px 10px;border:1px solid var(--line);background:transparent;color:var(--ice);font-family:var(--head);font-size:13px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;clip-path:var(--chamfer)}
+.sizereset:disabled{opacity:.4;cursor:default}
 .cardbtn.arm{background:var(--danger);color:var(--void)}
 @media (prefers-reduced-motion:reduce){.aurora,.title,.btn,.fab,.glass,.card,.head{animation:none!important}}
 `;
@@ -86,6 +91,7 @@ export default function StudioPage(){
   const [openMake,setOpenMake]=useState(false);
   const [thumbs,setThumbs]=useState({});
   const [armed,setArmed]=useState("");
+  const [size,setSize]=useState(1);
 
   async function refresh(){
     try{
@@ -190,13 +196,26 @@ export default function StudioPage(){
     finally{setUploading("");}
   }
 
+  // Each character remembers its own size on this device (a convenience, so a failure just means the default).
+  useEffect(()=>{
+    if(!character)return;
+    let v=1;
+    try{v=Number(localStorage.getItem("ul-scale:"+character))||1}catch{}
+    setSize(Math.min(3,Math.max(0.3,v)));
+  },[character]);
+
+  function changeSize(v){
+    setSize(v);
+    try{localStorage.setItem("ul-scale:"+character,String(v))}catch{}
+  }
+
   async function makeShort(){
     setMsg({text:"",ok:true});
     if(!character||!background)return setMsg({text:"Choose a character and a background first.",ok:false});
     if(story.trim().length<10)return setMsg({text:"Write a short story idea of at least a few words.",ok:false});
     setBusy(true);
     try{
-      const r=await fetch("/api/studio/render",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({character,background,story})});
+      const r=await fetch("/api/studio/render",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({character,background,story,scale:size})});
       const j=await readJson(r);
       setMsg(r.ok?{text:"Rendering started. Your private Short will appear in YouTube Studio when it's ready.",ok:true}:{text:j.error||"Could not start the video.",ok:false});
     }catch(e){setMsg({text:friendlyError(e),ok:false});}
@@ -222,7 +241,16 @@ export default function StudioPage(){
         </div>
 
         <section className="glass" style={{padding:12}}>
-          <StudioShowcase character={character} background={background} status={status} onStatus={setStatus}/>
+          <StudioShowcase character={character} background={background} status={status} onStatus={setStatus} scale={size}/>
+          {character&&(
+            <div className="sizebar">
+              <span className="sub">Size</span>
+              <input type="range" min="0.3" max="3" step="0.05" value={size} aria-label="Character size"
+                onChange={e=>changeSize(Number(e.target.value))}/>
+              <span className="sizeval">{size.toFixed(2)}×</span>
+              <button type="button" className="sizereset" onClick={()=>changeSize(1)} disabled={size===1}>Reset</button>
+            </div>
+          )}
         </section>
 
         <div className="tabs">

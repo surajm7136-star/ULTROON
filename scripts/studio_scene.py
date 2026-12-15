@@ -16,6 +16,8 @@ from mathutils import Vector
 argv = sys.argv[sys.argv.index("--") + 1:]
 character, background, out_dir = argv[0], argv[1], argv[2]
 frames, fps, style = int(argv[3]), int(argv[4]), argv[5]
+# Optional 7th argument: the user's size multiplier (1.0 = 1.8 m person).
+user_scale = float(argv[6]) if len(argv) > 6 else 1.0
 W, H = 540, 960
 random.seed(7)
 
@@ -73,7 +75,7 @@ for o in char_objs:
 bpy.context.view_layer.update()
 lo, hi = bounds(char_objs)
 height = max(hi.z - lo.z, 1e-6)
-s = 1.8 / height
+s = 1.8 / height * user_scale
 root.scale = (s, s, s)
 bpy.context.view_layer.update()
 lo, hi = bounds(char_objs)
