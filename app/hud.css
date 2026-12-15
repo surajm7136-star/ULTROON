@@ -357,3 +357,17 @@ input,button,textarea{font:inherit}
 .ul-nav button{position:relative}
 .ul-nav-ind{position:absolute;top:0;left:17px;width:38px;height:2px;background:var(--amber-grad);box-shadow:0 0 10px rgba(245,158,11,.6);transition:transform var(--dur) var(--ease);pointer-events:none}
 .ul-badge-n{position:absolute;top:3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--amber);color:var(--void);font-family:var(--mono);font-size:10px;font-weight:700;line-height:16px;text-align:center}
+
+/* ---- settings: section jump bar; notifications with severity ---- */
+.ul-jump{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.ul-jump::-webkit-scrollbar{display:none}
+.ul-jump .ul-chip{flex:none}
+.ul-note{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--border);border-left:2px solid transparent;padding-left:10px}
+.ul-note.new{background:rgba(245,158,11,.05)}
+.ul-note.ul-tone-warning{border-left-color:var(--warning)}
+.ul-note.ul-tone-info{border-left-color:var(--info)}
+.ul-note.ul-tone-success{border-left-color:var(--success)}
+.ul-note.ul-tone-error{border-left-color:var(--error)}
+.ul-note-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.ul-note-main b{overflow-wrap:anywhere}
+.ul-note-x{display:flex;gap:6px;flex-shrink:0}
