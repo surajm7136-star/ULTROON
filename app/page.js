@@ -219,9 +219,17 @@ export default function Home(){
   // The greeting is set after mount, so the server and the browser never disagree about the time of day.
   const [hello,setHello]=useState("Welcome");
   useEffect(()=>{setHello(greeting())},[]);
+  const [copied,setCopied]=useState("");
+  const threadEnd=useRef(null);
+  // The newest message stays in view while the conversation is open.
+  async function copyReply(id,text){
+    try{await navigator.clipboard.writeText(text);setCopied(id)}catch{setCopied("fail:"+id)}
+    setTimeout(()=>setCopied(c=>c===id||c==="fail:"+id?"":c),1600);
+  }
   const [user,setUser]=useState(null),[authChecked,setAuthChecked]=useState(false),[delArm,setDelArm]=useState(false),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
+  useEffect(()=>{if(view==="chat")threadEnd.current?.scrollIntoView?.({block:"end",behavior:"smooth"})},[history.length,state,view]);
   const [showUpload,setShowUpload]=useState(false);
   const [files,setFiles]=useState([]),[fileNote,setFileNote]=useState("");
   async function addFiles(list){
@@ -632,7 +640,7 @@ export default function Home(){
       {fileNote&&<div className="ul-hint" role="status">{fileNote}</div>}
       <form className="ul-composer" onSubmit={e=>{e.preventDefault();sendNow()}}>
         <label className="ul-chip" title="Attach any file" style={{cursor:"pointer"}}>📎<input type="file" multiple style={{display:"none"}} onChange={e=>{addFiles(e.target.files);e.target.value=""}}/></label>
-        <input ref={inputRef} className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder={files.length?"Ask about the files…":"Ask Ultron…"} aria-label="Ask Ultron"/>
+        <input ref={inputRef} className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder={files.length?"Ask about the files…":"Ask Ultron…"} aria-label="Ask Ultron" autoComplete="off" enterKeyHint="send"/>
         <button className="ul-chip primary" type="submit">Send</button>
       </form>
       <div className="ul-keys" aria-hidden="true"><span><kbd>/</kbd>focus</span><span><kbd>Esc</kbd>close</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd>send</span></div>
@@ -802,10 +810,23 @@ export default function Home(){
           <div className="ul-filters">
             {["",...CATS.map(c=>c[0])].map(c=><button key={c||"all"} className={"ul-chip"+(filter===c?" on":"")} onClick={()=>setFilter(c)}>{c||"All"}</button>)}
           </div>
-          {filtered.length?filtered.map(h=><div key={h.id} className="ul-msg ul-fade">
-            <div className="ul-q"><span>{h.q}</span><span className="ul-hint">{h.cat} · {ago(h.t)}</span></div>
-            <div className="ul-a"><p>{h.reply}</p><button className="ul-chip" onClick={()=>speak(h.reply)}>🔊 Replay</button></div>
-          </div>):<p className="ul-dim">No conversation{filter?` in ${filter} yet`:" yet"}. Ask Ultron something below.</p>}
+          {filtered.length?<div className="ul-thread" role="log" aria-live="polite" aria-label="Conversation">
+            {[...filtered].reverse().map(h=><div key={h.id} className="ul-turn ul-fade">
+              <div className="ul-bub me"><span className="ul-bub-meta">You · {ago(h.t)}</span><p>{h.q}</p></div>
+              <div className="ul-bub ai"><span className="ul-bub-meta">Ultron · {h.cat}</span><p>{h.reply}</p>
+                <div className="ul-bub-tools">
+                  <button className="ul-chip" onClick={()=>speak(h.reply)}>🔊 Replay</button>
+                  <button className="ul-chip" onClick={()=>copyReply(h.id,h.reply)} aria-live="polite">{copied===h.id?"Copied":copied==="fail:"+h.id?"Copy failed":"Copy"}</button>
+                  <button className="ul-chip" onClick={()=>ask(h.q)}>Ask again</button>
+                </div>
+              </div>
+            </div>)}
+            {state==="thinking"&&<div className="ul-bub ai ul-typing" role="status" aria-label="Ultron is thinking"><span/><span/><span/></div>}
+            <div ref={threadEnd}/>
+          </div>:<div className="ul-empty">
+            <p className="ul-dim">No conversation{filter?` in ${filter} yet`:" yet"}. Ask Ultron something below, or try one of these.</p>
+            <div className="ul-empty-chips">{chips.slice(0,4).map(([l,q])=><button key={l} className="ul-chip" onClick={()=>ask(q)}>{l}</button>)}</div>
+          </div>}
         </Card>
         {composer}
       </div>}
