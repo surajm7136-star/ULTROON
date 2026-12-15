@@ -10,7 +10,7 @@ const ORBIT_URL="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/control
 const fileUrl=p=>`/api/studio/file?path=${encodeURIComponent(p)}`;
 const isImage=p=>/\.(png|jpe?g|webp)$/i.test(p);
 
-export default function StudioShowcase({character,background,status,onStatus}){
+export default function StudioShowcase({character,background,status,onStatus,scale=1}){
   const mount=useRef(null);
   const api=useRef({});
 
@@ -111,6 +111,15 @@ export default function StudioShowcase({character,background,status,onStatus}){
         return r.arrayBuffer();
       }
 
+      // Applies the user's size multiplier on top of the 1.8 m base, keeping the feet on the floor.
+      api.current.setSize=k=>{
+        if(!model||!model.userData.base)return;
+        model.scale.setScalar(model.userData.base*k);
+        const box=new THREE.Box3().setFromObject(model);
+        const c=box.getCenter(new THREE.Vector3());
+        model.position.set(-c.x,-box.min.y,-c.z);
+      };
+
       api.current.loadCharacter=async p=>{
         onStatus?.("Loading character…");
         try{
@@ -122,7 +131,8 @@ export default function StudioShowcase({character,background,status,onStatus}){
           const box=new THREE.Box3().setFromObject(model);
           const size=box.getSize(new THREE.Vector3());
           const s=1.8/Math.max(size.y,0.0001);
-          model.scale.setScalar(s);
+          model.userData.base=s;
+          model.scale.setScalar(s*(api.current.size||1));
           box.setFromObject(model);
           const c=box.getCenter(new THREE.Vector3());
           model.position.set(-c.x,-box.min.y,-c.z);
@@ -177,6 +187,11 @@ export default function StudioShowcase({character,background,status,onStatus}){
     })().catch(e=>onStatus?.("The 3D viewer could not start: "+e.message));
     return ()=>{alive=false;cleanups.forEach(f=>f());api.current={};};
   },[]);
+
+  useEffect(()=>{
+    api.current.size=scale;
+    api.current.setSize?.(scale);
+  },[scale]);
 
   useEffect(()=>{
     let cancelled=false;
