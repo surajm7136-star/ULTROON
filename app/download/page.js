@@ -1,4 +1,6 @@
 // Download page for the Ultron Android app and the web app.
+import fs from "fs";
+import path from "path";
 import { Icon } from "../../components/Icon";
 import { SITE_URL, SITE_NAME } from "../../lib/site";
 
@@ -16,6 +18,17 @@ export const metadata = {
 const APK_URL = process.env.NEXT_PUBLIC_APK_URL || "/ultron.apk";
 const APP_VERSION = "1.1";
 const APP_SIZE_NOTE = "Size is shown by your browser when the download starts.";
+
+// Screenshots: drop PNG or JPG files into public/download/ named screenshot-1.png,
+// screenshot-2.png and so on. Only files that exist are shown, checked at build time.
+const SCREENSHOT_CAPTIONS = ["Home", "Chat", "Floating orb", "Studio"];
+const SCREENSHOTS = SCREENSHOT_CAPTIONS.map((caption, i) => {
+  const name = `screenshot-${i + 1}`;
+  const ext = [".png", ".jpg", ".jpeg", ".webp"].find((e) =>
+    fs.existsSync(path.join(process.cwd(), "public", "download", name + e))
+  );
+  return ext ? { src: `/download/${name}${ext}`, caption: caption } : null;
+}).filter(Boolean);
 
 const FEATURES = [
   { icon: "chat", title: "Chat and voice", text: "Type or speak to Ultron. Replies can be read aloud in the voice you pick." },
@@ -84,6 +97,11 @@ table.dl-tbl{width:100%;border-collapse:collapse;font-size:15px}
 .dl-steps li{counter-increment:s;display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--body)}
 .dl-steps li::before{content:counter(s);flex:none;width:28px;height:28px;display:grid;place-items:center;font-family:var(--mono);color:var(--cyan);border:1px solid var(--line);clip-path:var(--chamfer)}
 .dl-note{color:var(--dim);font-size:14px;margin-top:12px}
+.dl-logo{display:block;width:96px;height:96px;margin:0 0 16px;border-radius:50%;box-shadow:0 0 28px rgba(34,211,238,.25)}
+.dl-shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+.dl-shot{margin:0;padding:10px;clip-path:var(--chamfer);background:var(--glass);border:1px solid var(--border)}
+.dl-shot img{display:block;width:100%;height:auto;border-radius:6px}
+.dl-shot figcaption{margin-top:8px;color:var(--dim);font-size:14px;text-align:center}
 .dl-links{display:flex;flex-wrap:wrap;gap:16px;margin-top:28px;font-size:15px}
 @media (max-width:760px){.dl-hero{grid-template-columns:1fr}.dl-tbl th{width:44%}}
 @media (prefers-reduced-motion:reduce){.dl-btn{transition:none}}
@@ -97,6 +115,7 @@ export default function Download() {
 
       <section className="dl-hero">
         <div>
+          <img className="dl-logo" src="/icon-512.png" width="96" height="96" alt="Ultron logo" />
           <h1 className="dl-title">Ultron</h1>
           <p className="dl-sub">A voice and chat assistant with a floating orb, your memories, your Google account and a studio for short videos. Free to download for Android, and it also works in your browser.</p>
         </div>
@@ -112,6 +131,20 @@ export default function Download() {
           <p className="dl-meta">No install needed for the web app. Add it to your home screen from your browser menu.</p>
         </div>
       </section>
+
+      {SCREENSHOTS.length > 0 && (
+        <section className="dl-sec" aria-labelledby="shots">
+          <h2 id="shots" className="dl-h2">Screenshots</h2>
+          <div className="dl-shots">
+            {SCREENSHOTS.map((s) => (
+              <figure key={s.src} className="dl-shot">
+                <img src={s.src} alt={`Ultron ${s.caption} screen`} loading="lazy" />
+                <figcaption>{s.caption}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="dl-sec" aria-labelledby="features">
         <h2 id="features" className="dl-h2">Features</h2>
