@@ -276,3 +276,57 @@ input,button,textarea{font:inherit}
   .ul-fade,.ul-cap,.ul-spin,.ul-pulse,.ul-node-live,.ul-eq i{animation:none!important}
   .ul-cat,.ul-chip{transition:none}
 }
+
+/* ---- design system: semantic roles built on the palette above (no new brand colours) ---- */
+:root{
+  --surface:var(--panel);
+  --surface-2:var(--panel-2);
+  --surface-elev:#102231;
+  --border:var(--line-2);
+  --border-strong:var(--line);
+  --text:var(--ink);
+  --text-2:var(--dim);
+  --info:var(--cyan);
+  --success:var(--ok);
+  --warning:var(--amber);
+  --error:var(--danger);
+  --glass:rgba(10,19,26,.74);
+  --glass-strong:rgba(10,19,26,.9);
+  --glass-edge:rgba(34,211,238,.18);
+
+  /* type scale: one set of sizes for every screen */
+  --fs-xs:11px;
+  --fs-sm:13px;
+  --fs-md:15px;
+  --fs-lg:18px;
+  --fs-xl:24px;
+  --fs-2xl:32px;
+
+  /* motion: one easing and three durations */
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --dur-fast:150ms;
+  --dur:260ms;
+  --dur-slow:420ms;
+}
+
+/* shared surfaces and text roles */
+.ul-glass{background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--border);box-shadow:0 12px 36px rgba(0,0,0,.35)}
+.ul-h1{font-family:var(--head);font-size:var(--fs-2xl);font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--info);margin:0}
+.ul-h2{font-family:var(--head);font-size:var(--fs-lg);font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text);margin:0}
+.ul-meta{font-family:var(--mono);font-size:var(--fs-xs);color:var(--text-2);letter-spacing:.04em}
+.ul-text-2{color:var(--text-2);font-size:var(--fs-sm)}
+
+/* status roles, for badges and inline messages */
+.ul-tone-info{color:var(--info);border-color:var(--info)}
+.ul-tone-success{color:var(--success);border-color:var(--success)}
+.ul-tone-warning{color:var(--warning);border-color:var(--warning)}
+.ul-tone-error{color:var(--error);border-color:var(--error)}
+
+/* one focus ring for every control, keyboard users only */
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.ul-app :focus:not(:focus-visible){outline:none}
+
+/* reduced motion: stop transitions and loops for everything, not only the classes listed above */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
