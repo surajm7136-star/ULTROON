@@ -1,5 +1,6 @@
 "use client";
 import {usePanelOpen,PanelToggle} from "./Panel";
+import {Icon} from "./Icon";
 import {useEffect,useState} from "react";
 
 // Upload a video to the signed-in user's YouTube channel, shown inside the chat page.
@@ -89,7 +90,7 @@ export default function UploadPanel({onClose}){
       <b style={{fontSize:16}}>Upload a video</b>
       <span style={{display:"flex",gap:8,alignItems:"center"}}>
         <PanelToggle open={open} onToggle={toggle} name="upload panel"/>
-        <button type="button" onClick={onClose} aria-label="Close upload" style={{background:"none",border:"none",color:"var(--dim)",fontSize:20,cursor:"pointer"}}>×</button>
+        <button type="button" onClick={onClose} aria-label="Close upload" style={{background:"none",border:"none",color:"var(--dim)",fontSize:20,cursor:"pointer"}}><Icon name="x" size={18}/></button>
       </span>
     </div>
     <div hidden={!open}>

@@ -2,6 +2,7 @@
 import {useEffect,useState} from "react";
 import {readJson,friendlyError} from "../../../lib/client";
 import {usePanelOpen,PanelToggle} from "../../../components/Panel";
+import {Icon} from "../../../components/Icon";
 
 // The video library: every Short made in Studio, with its status and a player for finished ones.
 const CSS=`
@@ -67,8 +68,8 @@ export default function VideoLibrary(){
       <style>{CSS}</style>
       <div className="wrap">
         <nav className="topnav">
-          <a className="back" href="/studio">← Studio</a>
-          <a className="back" href="/">← Ultron chat</a>
+          <a className="back" href="/studio"><Icon name="arrow-left" size={14}/> Studio</a>
+          <a className="back" href="/"><Icon name="arrow-left" size={14}/> Ultron chat</a>
         </nav>
         <h1 className="title">Video library</h1>
         <p className="sub">Every Short you made in Studio. Finished videos are on your YouTube channel as private videos.</p>
@@ -95,7 +96,7 @@ export default function VideoLibrary(){
                     <span className={`badge ${v.status}`}>{LABEL[v.status]||v.status||"Unknown"}</span>
                     <span>{v.cast} on stage · {v.updatedAt?new Date(v.updatedAt).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata",day:"numeric",month:"short"}):""}</span>
                   </div>
-                  {v.videoUrl&&<a className="open" href={v.videoUrl} target="_blank" rel="noreferrer">Open on YouTube ↗</a>}
+                  {v.videoUrl&&<a className="open" href={v.videoUrl} target="_blank" rel="noreferrer">Open on YouTube <Icon name="external" size={14}/></a>}
                 </article>
               );
             })}

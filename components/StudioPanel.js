@@ -1,5 +1,6 @@
 "use client";
 import {usePanelOpen,PanelToggle} from "./Panel";
+import {Icon} from "./Icon";
 import {useEffect,useState} from "react";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../lib/client";
@@ -94,7 +95,7 @@ export default function StudioPanel({onClose}){
     <div style={box}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <strong style={{fontSize:16}}>Studio</strong>
-        <a href="/studio" style={{color:"var(--cyan)",fontSize:14,textDecoration:"none"}}>Open showcase →</a>
+        <a href="/studio" style={{color:"var(--cyan)",fontSize:14,textDecoration:"none"}}>Open showcase <Icon name="arrow-right" size={14}/></a>
         <span style={{display:"flex",gap:8,alignItems:"center"}}>
           <PanelToggle open={open} onToggle={toggle} name="studio panel"/>
           <button onClick={onClose} style={{background:"none",border:"none",color:"var(--dim)",cursor:"pointer",fontSize:14}}>Close</button>

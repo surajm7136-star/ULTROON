@@ -1,26 +1,33 @@
 "use client";
-import {useEffect,useState} from "react";
+import {createContext,useContext,useMemo,useState} from "react";
+import {Icon} from "./Icon";
 
-// A panel that can shrink to its header and expand again. Its open state is remembered on this device, per panel.
-// Panels stay mounted while shrunk (hidden, not removed), so anything typed in them is kept.
+// Panels in one group work like an accordion, with no buttons to manage:
+// - Nothing is active at first, so every panel is open.
+// - Clicking a panel makes it the active one, and every other panel in the group shrinks.
+// - Clicking the active panel again opens everything back up.
+// A panel outside a group (a single panel on its own) just toggles.
+const PanelCtx=createContext(null);
+
+export function PanelGroup({children}){
+  const [active,setActive]=useState(null);
+  const value=useMemo(()=>({active,setActive}),[active]);
+  return <PanelCtx.Provider value={value}>{children}</PanelCtx.Provider>;
+}
+
 export function usePanelOpen(key){
-  const [open,setOpen]=useState(true);
-  useEffect(()=>{
-    try{const v=localStorage.getItem("ul-panel:"+key);if(v!==null)setOpen(v==="1")}catch{}
-  },[key]);
-  function toggle(){
-    const n=!open;
-    setOpen(n);
-    try{localStorage.setItem("ul-panel:"+key,n?"1":"0")}catch{}
-  }
-  return [open,toggle];
+  const ctx=useContext(PanelCtx);
+  const [local,setLocal]=useState(true);
+  if(!ctx)return [local,()=>setLocal(o=>!o)];
+  const open=ctx.active===null||ctx.active===key;
+  return [open,()=>ctx.setActive(ctx.active===key?null:key)];
 }
 
 export function PanelToggle({open,onToggle,name}){
   return (
     <button type="button" className="ul-panel-tog" aria-expanded={open}
       aria-label={`${open?"Shrink":"Expand"} ${name||"panel"}`} onClick={onToggle}>
-      <span aria-hidden="true">{open?"▲":"▼"}</span>{open?"Shrink":"Expand"}
+      <Icon name={open?"chevron-up":"chevron-down"} size={16}/>
     </button>
   );
 }
