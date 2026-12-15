@@ -1,6 +1,7 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
-import {usePanelOpen,PanelToggle} from "../components/Panel";
+import {PanelGroup,usePanelOpen,PanelToggle} from "../components/Panel";
+import {Icon} from "../components/Icon";
 import {runDevice} from "../lib/device";
 import {readJson,friendlyError} from "../lib/client";
 import UploadPanel from "../components/UploadPanel";
@@ -15,7 +16,7 @@ const fmt=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString("en-IN",{ti
 const chips=[["Daily briefing","Give me my daily briefing: today's events, how my channel did this week, and unanswered comments."],["Channel stats","How did my channel do this week?"],["Reply to comments","Draft replies to my latest unanswered comments."]];
 const CATS=[["General","#22D3EE"],["Channel","#F59E0B"],["Calendar","#7DD3FC"],["Device","#A78BFA"],["Memory","#5EEAD4"]];
 const MENU_LABEL={ask:"Ask Ultron (voice)",approvals:"Open Ultron",web:"Open web chat",hide:"Hide orb"};
-const MENU_ICON={ask:"🎙",approvals:"✅",web:"🌐",hide:"⏻"};
+const MENU_ICON={ask:"mic",approvals:"check",web:"globe",hide:"power"};
 const catColor=c=>(CATS.find(x=>x[0]===c)||CATS[0])[1];
 /** Sorts a command into a category by its words. Used for the history grouping only. */
 function categorize(q){
@@ -32,14 +33,25 @@ function Toggle({on,onChange,label,disabled}){
 }
 function Row({icon,title,hint,children}){
   return <div className="ul-row">
-    <div className="ul-row-main">{icon&&<span className="ul-ico">{icon}</span>}<div style={{minWidth:0}}><b>{title}</b>{hint&&<span className="ul-hint">{hint}</span>}</div></div>
+    <div className="ul-row-main">{icon&&<span className="ul-ico"><Icon name={icon} size={18}/></span>}<div style={{minWidth:0}}><b>{title}</b>{hint&&<span className="ul-hint">{hint}</span>}</div></div>
     <div className="ul-row-x">{children}</div>
   </div>;
 }
 function Card({title,action,tag,children,id}){
   const key=id||title||"card";
   const [open,toggle]=usePanelOpen(key);
-  return <section id={id} className="ul-card ul-fade">{(title||action||tag)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}{tag&&<span className="ul-idx">{tag}</span>}{title&&<PanelToggle open={open} onToggle={toggle} name={title}/>}</div>}<div hidden={!open}>{children}</div></section>;
+  const header=title||action||tag;
+  return <section id={id} className="ul-card ul-fade">
+    {header&&<div className={"ul-head"+(title?" ul-head-tog":"")} role={title?"button":undefined} tabIndex={title?0:undefined}
+      aria-expanded={title?open:undefined} onClick={title?toggle:undefined}
+      onKeyDown={title?(e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}):undefined}>
+      {title&&<h3 className="ul-h">{title}</h3>}
+      <span style={{display:"contents"}} onClick={e=>e.stopPropagation()}>{action}</span>
+      {tag&&<span className="ul-idx">{tag}</span>}
+      {title&&<span className="ul-chev" aria-hidden="true"><Icon name={open?"chevron-up":"chevron-down"} size={16}/></span>}
+    </div>}
+    <div hidden={!open}>{children}</div>
+  </section>;
 }
 
 const MAX_FILE=25*1024*1024;
@@ -609,7 +621,7 @@ export default function Home(){
 
   // ---- render helpers ----
   const sp={idle:40,listening:8,thinking:5,speaking:14}[state];
-  const NAV=[["home","🏠","Home"],["chat","💬","Chat"],["memory","🧠","Memory"],["settings","⚙️","Settings"]];
+  const NAV=[["home","home","Home"],["chat","chat","Chat"],["memory","layers","Memory"],["settings","sliders","Settings"]];
   const unread=view==="chat"||seenAt==null?0:history.filter(h=>h.t>seenAt).length;
   const badgeOf=v=>v==="chat"&&unread?(unread>9?"9+":String(unread)):v==="settings"&&authChecked&&!user?"!":"";
   const navIndex=Math.max(0,NAV.findIndex(([v])=>v===view));
@@ -666,11 +678,11 @@ export default function Home(){
     <div className="ul-composer-wrap">
       {files.length>0&&<div className="ul-files">{files.map((f,i)=>(
         <span key={i} className="ul-file"><b>{f.name}</b><span className="ul-hint">{f.label} · {fmtSize(f.size)}</span>
-          <button type="button" aria-label={`Remove ${f.name}`} onClick={()=>setFiles(c=>c.filter((_,j)=>j!==i))}>✕</button></span>
+          <button type="button" aria-label={`Remove ${f.name}`} onClick={()=>setFiles(c=>c.filter((_,j)=>j!==i))}><Icon name="x" size={14}/></button></span>
       ))}</div>}
       {fileNote&&<div className="ul-hint" role="status">{fileNote}</div>}
       <form className="ul-composer" onSubmit={e=>{e.preventDefault();sendNow()}}>
-        <label className="ul-chip" title="Attach any file" style={{cursor:"pointer"}}>📎<input type="file" multiple style={{display:"none"}} onChange={e=>{addFiles(e.target.files);e.target.value=""}}/></label>
+        <label className="ul-chip" title="Attach any file" style={{cursor:"pointer"}}><Icon name="paperclip" size={18}/><input type="file" multiple style={{display:"none"}} onChange={e=>{addFiles(e.target.files);e.target.value=""}}/></label>
         <input ref={inputRef} className="ul-input" value={txt} onChange={e=>setTxt(e.target.value)} placeholder={files.length?"Ask about the files…":"Ask Ultron…"} aria-label="Ask Ultron" autoComplete="off" enterKeyHint="send"/>
         <button className="ul-chip primary" type="submit">Send</button>
       </form>
@@ -696,17 +708,17 @@ export default function Home(){
     :vsel.kind==="cloud"?(vsel.id?`Using ${vsel.name}.`:"Using the default cloud voice.")
     :(vsel.name?`Using ${vsel.name} on this phone.`:"Using the phone's default voice.");
 
-  return(<div className="ul-app">
+  return(<PanelGroup><div className="ul-app">
 
     <header className="ul-top">
       <b className="ul-brand">ULTRON</b>
-      {inApp&&spk?.status==="ok"&&<span className="ul-badge" style={{color:spk.match?"#22D3EE":"#F59E0B"}}>🎙 {spk.match?spk.name:"Unknown voice"}</span>}
-      {wake&&<span className="ul-wake">👂 Say "Hey Ultron"</span>}
+      {inApp&&spk?.status==="ok"&&<span className="ul-badge" style={{color:spk.match?"#22D3EE":"#F59E0B"}}><Icon name="mic" size={14}/> {spk.match?spk.name:"Unknown voice"}</span>}
+      {wake&&<span className="ul-wake"><Icon name="ear" size={14}/> Say "Hey Ultron"</span>}
       <span className="ul-sys">SYS-01 · <b>{user?"ONLINE":"OFFLINE"}</b></span>
       <span style={{flex:1}}/>
       <div className="ul-rel">
         <button className="ul-icon" aria-label={`Notifications${bellCount?`, ${bellCount} to review`:""}`} onClick={toggleNotes}>
-          🔔{bellCount>0&&<span className="ul-badge-n" aria-hidden="true">{bellCount>9?"9+":bellCount}</span>}
+          <Icon name="bell" size={18}/>{bellCount>0&&<span className="ul-badge-n" aria-hidden="true">{bellCount>9?"9+":bellCount}</span>}
         </button>
         {menu==="notif"&&<div className="ul-pop ul-fade" role="dialog" aria-label="Notifications">
           <h4>Notifications</h4>
@@ -714,7 +726,7 @@ export default function Home(){
             <div className="ul-note-main"><b>{n.title}</b><span className="ul-hint">{n.hint}{n.t?` · ${ago(n.t)}`:""}</span></div>
             <div className="ul-note-x">
               {n.go&&<button className="ul-chip" onClick={()=>{setView(n.go);setMenu("")}}>Open</button>}
-              <button className="ul-chip" aria-label={`Dismiss: ${n.title}`} onClick={()=>dismissNote(n.id)}>✕</button>
+              <button className="ul-chip" aria-label={`Dismiss: ${n.title}`} onClick={()=>dismissNote(n.id)}><Icon name="x" size={14}/></button>
             </div>
           </div>):<p className="ul-dim">Nothing needs your attention. Actions Ultron runs for you appear here.</p>}
           {dismissed.length>0&&<div className="ul-actions"><button className="ul-chip" onClick={restoreNotes}>Show dismissed ({dismissed.length})</button></div>}
@@ -827,7 +839,7 @@ export default function Home(){
               <div className="ul-kv"><span className="ul-dim">Answered</span><span>{ago(last.t)}</span></div>
               <p className="ul-reply">{last.reply.slice(0,240)}{last.reply.length>240?"…":""}</p>
               <div className="ul-actions">
-                <button className="ul-chip" onClick={()=>speak(last.reply)}>🔊 Read aloud</button>
+                <button className="ul-chip" onClick={()=>speak(last.reply)}><Icon name="volume" size={16}/> Read aloud</button>
                 <button className="ul-chip" onClick={()=>setView("chat")}>Full conversation</button>
               </div>
             </>:<p className="ul-dim">The result of your last command appears here.</p>}
@@ -843,7 +855,7 @@ export default function Home(){
       </div>}
 
       {!gated&&view==="chat"&&<div className="ul-single ul-fade">
-        <Card title="Conversation" action={filter?<button className="ul-chip" onClick={()=>setFilter("")}>{filter} ✕</button>:null}>
+        <Card title="Conversation" action={filter?<button className="ul-chip" onClick={()=>setFilter("")}>{filter} <Icon name="x" size={14}/></button>:null}>
           <div className="ul-filters">
             {["",...CATS.map(c=>c[0])].map(c=><button key={c||"all"} className={"ul-chip"+(filter===c?" on":"")} onClick={()=>setFilter(c)}>{c||"All"}</button>)}
           </div>
@@ -852,7 +864,7 @@ export default function Home(){
               <div className="ul-bub me"><span className="ul-bub-meta">You · {ago(h.t)}</span><p>{h.q}</p></div>
               <div className="ul-bub ai"><span className="ul-bub-meta">Ultron · {h.cat}</span><p>{h.reply}</p>
                 <div className="ul-bub-tools">
-                  <button className="ul-chip" onClick={()=>speak(h.reply)}>🔊 Replay</button>
+                  <button className="ul-chip" onClick={()=>speak(h.reply)}><Icon name="volume" size={16}/> Replay</button>
                   <button className="ul-chip" onClick={()=>copyReply(h.id,h.reply)} aria-live="polite">{copied===h.id?"Copied":copied==="fail:"+h.id?"Copy failed":"Copy"}</button>
                   <button className="ul-chip" onClick={()=>ask(h.q)}>Ask again</button>
                 </div>
@@ -886,22 +898,22 @@ export default function Home(){
             <button key={id} className="ul-chip" onClick={()=>document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"})}>{label}</button>)}
         </nav>
         <Card id="set-account" title="Account">
-          {user?<Row icon="👤" title={user.name||user.email||"Signed in"} hint={user.email||"Signed in with Google."}>
+          {user?<Row icon="user" title={user.name||user.email||"Signed in"} hint={user.email||"Signed in with Google."}>
             <button className="ul-chip" onClick={signOut}>Sign out</button>
-          </Row>:<Row icon="🔑" title="Sign in" hint="Sign in with Google. Your memories, Google connection and voice choice are saved to your account.">
+          </Row>:<Row icon="key" title="Sign in" hint="Sign in with Google. Your memories, Google connection and voice choice are saved to your account.">
             <button className="ul-chip primary" onClick={connectGoogle}>Sign in with Google</button>
           </Row>}
-          <Row icon="👤" title="Your name" hint={name?`Shown on your profile: ${name}`:"Shown on your profile."}>
+          <Row icon="user" title="Your name" hint={name?`Shown on your profile: ${name}`:"Shown on your profile."}>
             <input className="ul-input" value={nameIn} placeholder={name||"Your name"} aria-label="Your name" onChange={e=>setNameIn(e.target.value)}/>
             <button className="ul-chip" onClick={saveName}>Save</button>
           </Row>
-          <Row icon="🔗" title="Google account" hint={dash.google?"Connected. YouTube videos and calendar are live.":"Not connected. Connect to see YouTube and calendar."}>
+          <Row icon="link" title="Google account" hint={dash.google?"Connected. YouTube videos and calendar are live.":"Not connected. Connect to see YouTube and calendar."}>
             <button className="ul-chip" onClick={connectGoogle}>{dash.google?"Reconnect":"Connect"}</button>
           </Row>
-          {user&&<Row icon="🗑" title="Delete account" hint="Removes your memories, Google connection and saved calls from Ultron.">
+          {user&&<Row icon="trash" title="Delete account" hint="Removes your memories, Google connection and saved calls from Ultron.">
             <button className="ul-chip danger" onClick={deleteAccount}>{delArm?"Tap again to delete":"Delete account"}</button>
           </Row>}
-          <Row icon="🧠" title="Memory" hint="Things Ultron always remembers about you.">
+          <Row icon="layers" title="Memory" hint="Things Ultron always remembers about you.">
             <button className="ul-chip" onClick={()=>setView("memory")}>Open memory</button>
           </Row>
         </Card>
@@ -941,13 +953,13 @@ export default function Home(){
         </Card>
 
         <Card id="set-voice" title="Voice">
-          <Row icon="🔊" title="Voice replies" hint="Ultron speaks its answers aloud.">
+          <Row icon="volume" title="Voice replies" hint="Ultron speaks its answers aloud.">
             <Toggle on={!muted} label="Voice replies" onChange={v=>{setMuted(!v);if(!v)stopVoice()}}/>
           </Row>
-          <Row icon="👂" title="Wake word" hint='Say "Hey Ultron" to give a command (Chrome or the app).'>
+          <Row icon="ear" title="Wake word" hint='Say "Hey Ultron" to give a command (Chrome or the app).'>
             <Toggle on={wake} label="Wake word" onChange={()=>toggleWake()}/>
           </Row>
-          <Row icon="▶️" title="Test voice" hint="Hear how replies sound.">
+          <Row icon="play" title="Test voice" hint="Hear how replies sound.">
             <button className="ul-chip" onClick={()=>speak("Ultron is ready.")}>Play</button>
           </Row>
           {inApp&&<>
@@ -955,7 +967,7 @@ export default function Home(){
             <p className="ul-hint" style={{marginTop:0}}>{voice.enrolled?`Saved for ${voice.name}. Recognised on this phone.`:"Not set up. Record 3 short samples, then save."}</p>
             <div className="ul-addrow"><input className="ul-input" value={vn} onChange={e=>setVn(e.target.value)} placeholder="Your name" aria-label="Voice profile name"/></div>
             <div className="ul-actions">
-              <button className="ul-chip" onClick={()=>{setVmsg("Recording… speak normally for 4 seconds.");window.UltronSpeech?.enrollSample()}}>🎙 Record sample ({voice.samples}/3)</button>
+              <button className="ul-chip" onClick={()=>{setVmsg("Recording… speak normally for 4 seconds.");window.UltronSpeech?.enrollSample()}}><Icon name="mic" size={16}/> Record sample ({voice.samples}/3)</button>
               <button className="ul-chip primary" disabled={voice.samples<2||!vn.trim()} onClick={()=>window.UltronSpeech?.saveVoice(vn)}>Save voice</button>
               <button className="ul-chip danger" onClick={()=>window.UltronSpeech?.forgetVoice()}>Forget my voice</button>
             </div>
@@ -965,33 +977,33 @@ export default function Home(){
         </Card>
 
         {inApp&&nat&&<Card id="set-orb" title="Floating orb and phone">
-          <Row icon="🔮" title="Floating orb" hint={nat.overlayAllowed?"Shows Ultron over other apps.":"Needs the 'Display over other apps' permission. Turning it on asks for it."}>
+          <Row icon="orb" title="Floating orb" hint={nat.overlayAllowed?"Shows Ultron over other apps.":"Needs the 'Display over other apps' permission. Turning it on asks for it."}>
             <Toggle on={nat.orbOn} label="Floating orb" onChange={v=>{window.UltronNative?.setOrb?.(v);setTimeout(refreshNative,700)}}/>
           </Row>
-          <Row icon="◐" title="Orb transparency" hint={`${nat.orbOpacity??100}% opaque. Lower is more see-through.`}>
+          <Row icon="halfcircle" title="Orb transparency" hint={`${nat.orbOpacity??100}% opaque. Lower is more see-through.`}>
             <input type="range" className="ul-range" min={30} max={100} value={nat.orbOpacity??100} aria-label="Orb transparency"
               onChange={e=>{const v=+e.target.value;setNat(n=>({...n,orbOpacity:v}));window.UltronNative?.setOrbOpacity?.(v)}}/>
           </Row>
-          <Row icon="▢" title="Menu background" hint={`${nat.panelOpacity??94}% solid. Lower is more see-through.`}>
+          <Row icon="square" title="Menu background" hint={`${nat.panelOpacity??94}% solid. Lower is more see-through.`}>
             <input type="range" className="ul-range" min={10} max={100} value={nat.panelOpacity??94} aria-label="Menu background solidity"
               onChange={e=>{const v=+e.target.value;setNat(n=>({...n,panelOpacity:v}));window.UltronNative?.setPanelOpacity?.(v)}}/>
           </Row>
-          <Row icon="🧲" title="Snap to edges" hint="Moves the orb to the nearest screen edge after a drag.">
+          <Row icon="magnet" title="Snap to edges" hint="Moves the orb to the nearest screen edge after a drag.">
             <Toggle on={nat.snapEdges} label="Snap to edges" onChange={v=>{window.UltronNative?.setSnapEdges?.(v);refreshNative()}}/>
           </Row>
-          <Row icon="✨" title="Orb animations" hint="Breathing and pulse on the floating orb.">
+          <Row icon="sparkles" title="Orb animations" hint="Breathing and pulse on the floating orb.">
             <Toggle on={nat.orbAnimations} label="Orb animations" onChange={v=>{window.UltronNative?.setOrbAnimations?.(v);refreshNative()}}/>
           </Row>
-          <Row icon="↺" title="Reset orb position" hint="Puts the orb back in its default place.">
+          <Row icon="reset" title="Reset orb position" hint="Puts the orb back in its default place.">
             <button className="ul-chip" onClick={resetOrb}>Reset</button>
           </Row>
-          <Row icon="👋" title="Unlock greeting" hint="After an hour unused, Ultron greets you on unlock and offers your notifications.">
+          <Row icon="wave" title="Unlock greeting" hint="After an hour unused, Ultron greets you on unlock and offers your notifications.">
             <Toggle on={nat.greeting} label="Unlock greeting" onChange={v=>{window.UltronNative?.setGreeting?.(v);refreshNative()}}/>
           </Row>
-          <Row icon="🔔" title="Notification access" hint={nat.notificationAccess?"Allowed. Ultron can read your notifications.":"Not allowed. Allow it to hear your notifications."}>
+          <Row icon="bell" title="Notification access" hint={nat.notificationAccess?"Allowed. Ultron can read your notifications.":"Not allowed. Allow it to hear your notifications."}>
             <button className="ul-chip" onClick={()=>window.UltronNative?.openNotificationAccess?.()}>{nat.notificationAccess?"Manage":"Allow"}</button>
           </Row>
-          <Row icon="🛡" title="Device" hint={nat.registered?`Registered. Last unlock: ${nat.lastUnlock}.`:"Not registered yet. Register from the app's main screen."}>
+          <Row icon="shield" title="Device" hint={nat.registered?`Registered. Last unlock: ${nat.lastUnlock}.`:"Not registered yet. Register from the app's main screen."}>
             <span className="ul-tag">{nat.registered?"Trusted":"Not set up"}</span>
           </Row>
         </Card>}
@@ -999,29 +1011,29 @@ export default function Home(){
         {inApp&&nat&&<Card title="Floating orb menu">
           <p className="ul-hint" style={{marginTop:0}}>Tap the orb to talk to Ultron. Hold it to open this menu. Choose what the menu shows and in what order.</p>
           {menuCfg.map((m,i)=><div key={m.id} className="ul-menu-row">
-            <span className="ul-ico">{MENU_ICON[m.id]||"•"}</span>
+            <span className="ul-ico"><Icon name={MENU_ICON[m.id]||"dot"} size={18}/></span>
             <b>{MENU_LABEL[m.id]||m.id}</b>
-            <button className="ul-chip" aria-label={"Move "+(MENU_LABEL[m.id]||m.id)+" up"} disabled={i===0} onClick={()=>moveMenu(i,-1)}>↑</button>
-            <button className="ul-chip" aria-label={"Move "+(MENU_LABEL[m.id]||m.id)+" down"} disabled={i===menuCfg.length-1} onClick={()=>moveMenu(i,1)}>↓</button>
+            <button className="ul-chip" aria-label={"Move "+(MENU_LABEL[m.id]||m.id)+" up"} disabled={i===0} onClick={()=>moveMenu(i,-1)}><Icon name="chevron-up" size={14}/></button>
+            <button className="ul-chip" aria-label={"Move "+(MENU_LABEL[m.id]||m.id)+" down"} disabled={i===menuCfg.length-1} onClick={()=>moveMenu(i,1)}><Icon name="chevron-down" size={14}/></button>
             <Toggle on={m.on} label={MENU_LABEL[m.id]||m.id} disabled={m.id==="hide"} onChange={v=>toggleMenu(i,v)}/>
           </div>)}
           <div className="ul-actions"><button className="ul-chip" onClick={resetMenu}>Reset menu</button></div>
         </Card>}
 
         <Card id="set-data" title="Data">
-          <Row icon="🗂" title="Chat history" hint={`${total} command${total===1?"":"s"} saved in this browser.`}>
+          <Row icon="folder" title="Chat history" hint={`${total} command${total===1?"":"s"} saved in this browser.`}>
             <button className="ul-chip danger" onClick={clearHistory} disabled={!total}>Clear history</button>
           </Row>
-          <Row icon="⬇️" title="Export history" hint={inApp?"Export is available in the browser.":"Download your history as a file."}>
+          <Row icon="download" title="Export history" hint={inApp?"Export is available in the browser.":"Download your history as a file."}>
             <button className="ul-chip" onClick={exportHistory} disabled={!total||inApp}>Export</button>
           </Row>
         </Card>
 
         <Card id="set-about" title="About">
-          <Row icon="ℹ️" title="Ultron" hint="A voice and chat assistant with a floating orb, your memories, and your Google account in one place.">
+          <Row icon="info" title="Ultron" hint="A voice and chat assistant with a floating orb, your memories, and your Google account in one place.">
             <a className="ul-chip" href="/privacy">Privacy policy</a>
           </Row>
-          <Row icon="🎬" title="Studio" hint="Make Shorts from your own characters and backgrounds, and see every video you made.">
+          <Row icon="film" title="Studio" hint="Make Shorts from your own characters and backgrounds, and see every video you made.">
             <a className="ul-chip" href="/studio">Open Studio</a>
           </Row>
         </Card>
@@ -1031,8 +1043,8 @@ export default function Home(){
     <nav className="ul-nav" aria-label="Main">
       {NAV.map(([v,icon,label])=>{const n=badgeOf(v);return(
         <button key={v} className={view===v?"on":""} aria-label={label+(n?`, ${n} new`:"")} aria-current={view===v?"page":undefined} title={label}
-          onClick={()=>{setView(v);setMenu("")}}>{icon}{n&&<span className="ul-badge-n" aria-hidden="true">{n}</span>}</button>);})}
+          onClick={()=>{setView(v);setMenu("")}}><Icon name={icon} size={20}/>{n&&<span className="ul-badge-n" aria-hidden="true">{n}</span>}</button>);})}
       <span className="ul-nav-ind" aria-hidden="true" style={{transform:`translateX(${navIndex*62}px)`}}/>
     </nav>
-  </div>);
+  </div></PanelGroup>);
 }

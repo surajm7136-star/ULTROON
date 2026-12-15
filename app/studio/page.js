@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
 import StudioShowcase from "../../components/StudioShowcase";
-import {usePanelOpen,PanelToggle} from "../../components/Panel";
+import {PanelGroup,usePanelOpen,PanelToggle} from "../../components/Panel";
+import {Icon} from "../../components/Icon";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../../lib/client";
 import {renderCharacterThumb} from "../../lib/thumbs";
@@ -304,14 +305,14 @@ export default function StudioPage(){
   }
 
   return (
-    <main className="studio">
+    <PanelGroup><main className="studio">
       <style>{CSS}</style>
       <div className="aurora"/>
       <div className="stars"/>
       <div className="wrap">
         <nav className="topnav">
-          <a className="back" href="/">← Ultron chat</a>
-          <a className="back" href="/studio/videos">▦ Video library</a>
+          <a className="back" href="/"><Icon name="arrow-left" size={14}/> Ultron chat</a>
+          <a className="back" href="/studio/videos"><Icon name="grid" size={14}/> Video library</a>
         </nav>
         <div className="head">
           <div>
@@ -339,7 +340,7 @@ export default function StudioPage(){
                     <button type="button" onClick={()=>setFocus(p)} style={{all:"unset",cursor:"pointer"}}>
                       {labelOf(fileBy(p))} <span className="pos">#{i+1}</span>
                     </button>
-                    <button type="button" className="x" aria-label="Take off stage" onClick={()=>setCast(c=>c.filter(x=>x!==p))}>×</button>
+                    <button type="button" className="x" aria-label="Take off stage" onClick={()=>setCast(c=>c.filter(x=>x!==p))}><Icon name="x" size={12}/></button>
                   </span>
                 ))}
               </div>
@@ -359,7 +360,7 @@ export default function StudioPage(){
                     </select>
                   </label>
                   <div className="talkrow" style={{gridColumn:"1/-1"}}>
-                    <button type="button" className="minibtn" onClick={playEmote}>▶ Play emote</button>
+                    <button type="button" className="minibtn" onClick={playEmote}><Icon name="play" size={14}/> Play emote</button>
                     <input className="field" maxLength={200} value={talk} placeholder="Type a line for this character to say"
                       onChange={e=>setTalk(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")say();}}/>
                     <button type="button" className="minibtn" onClick={say} disabled={!talk.trim()}>Say</button>
@@ -404,7 +405,7 @@ export default function StudioPage(){
                   <div className="thumb">
                     {pic?<img alt="" src={`/api/studio/file?path=${encodeURIComponent(f.pathname)}`}/>
                       :thumbs[f.pathname]?<img alt="" src={thumbs[f.pathname]}/>
-                      :(isChar?"3D":"🌌")}
+                      :(isChar?"3D":<Icon name="image" size={28}/>)}
                   </div>
                   {renaming?(
                     <div className="renamebox" onClick={e=>e.stopPropagation()}>
@@ -460,7 +461,7 @@ export default function StudioPage(){
         {msg.text&&<div className={`note ${msg.ok?"ok":"bad"}`}>{msg.text}</div>}
       </div>
 
-      <button className="fab" onClick={()=>setOpenMake(o=>!o)}>{openMake?"Hide Short maker":"✦ Make a Short"}</button>
-    </main>
+      <button className="fab" onClick={()=>setOpenMake(o=>!o)}>{openMake?"Hide Short maker":<><Icon name="sparkles" size={18}/> Make a Short</>}</button>
+    </main></PanelGroup>
   );
 }
