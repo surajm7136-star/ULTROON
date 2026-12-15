@@ -330,3 +330,8 @@ input,button,textarea{font:inherit}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* ---- home: welcome line above the status strip ---- */
+.ul-welcome{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;max-width:520px;margin:0 auto 12px;padding:12px 14px;background:var(--glass);border:1px solid var(--border);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.ul-welcome p{margin:4px 0 0;line-height:1.4}
+@media (max-width:420px){.ul-welcome{flex-direction:column;align-items:flex-start}}
