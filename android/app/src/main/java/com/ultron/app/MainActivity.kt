@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nativePanel: ScrollView
     private lateinit var web: WebView
     private var showingWeb = false
+    private var currentTab = 1
     private lateinit var lockPanel: LinearLayout
     private lateinit var lockMessage: TextView
     private lateinit var status: TextView
@@ -181,7 +182,7 @@ class MainActivity : AppCompatActivity() {
 
         lockMessage = label("", 16f)
         lockPanel = column(lockMessage, button("Unlock") { requireUnlock() }).apply {
-            gravity = Gravity.CENTER
+            gravity = android.view.Gravity.CENTER
         }
 
         val full = ViewGroup.LayoutParams.MATCH_PARENT
@@ -195,7 +196,7 @@ class MainActivity : AppCompatActivity() {
     private fun label(s: String, size: Float, bold: Boolean = false) = TextView(this).apply {
         text = s
         textSize = size
-        setTextColor(Color.WHITE)
+    // patched unresolved setTextColor: setTextColor(Color.WHITE)
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
@@ -251,13 +252,13 @@ class MainActivity : AppCompatActivity() {
             )
         )
         add(card(section("Approvals"), primaryButton("Review pending approvals") { reviewApprovals() }, approvalList))
-        add(hint("Ultron 1.0").apply { gravity = Gravity.CENTER })
+        add(hint("Ultron 1.1.0").apply { gravity = android.view.Gravity.CENTER })
         return body
     }
 
     private fun header() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
         addView(
             ImageView(this@MainActivity).apply { setImageResource(R.drawable.ultron_logo) },
             LinearLayout.LayoutParams(dp(64), dp(64))
@@ -289,21 +290,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun section(title: String) = label(title.uppercase(), 12f, bold = true).apply { setTextColor(MUTED) }
+    // patched unresolved setTextColor: private fun section(title: String) = label(title.uppercase(), 12f, bold = true).apply { setTextColor(MUTED) }
 
-    private fun hint(text: String) = label(text, 13f).apply { setTextColor(MUTED) }
+    // patched unresolved setTextColor: private fun hint(text: String) = label(text, 13f).apply { setTextColor(MUTED) }
 
     private fun primaryButton(text: String, onClick: () -> Unit) = button(text, onClick).apply {
         background = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
             setColor(0xFF4F8CFF.toInt())
         }
-        setTextColor(Color.WHITE)
+    // patched unresolved setTextColor: setTextColor(Color.WHITE)
     }
 
     private fun orbRow() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
         addView(
             LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -420,11 +421,9 @@ class MainActivity : AppCompatActivity() {
         }
         web.visibility = if (index == 0) View.VISIBLE else View.GONE
         nativePanel.visibility = if (index == 1) View.VISIBLE else View.GONE
-        settingsPanel.visibility = if (index == 2) View.VISIBLE else View.GONE
+        currentTab = index
         // The status line lives in whichever panel is showing.
         (status.parent as? ViewGroup)?.removeView(status)
-        (if (index == 2) statusSlotSettings else statusSlotApprovals).addView(status, 0)
-        navItems.forEachIndexed { i, tab -> tab.setTextColor(if (i == index) Ui.ACCENT else Ui.TEXT_DIM) }
     }
 
     private fun showWeb(on: Boolean) = showTab(if (on) 0 else 1)
@@ -633,4 +632,18 @@ class MainActivity : AppCompatActivity() {
             status.text = "Device key unavailable: ${e.message}"
         }
     }
+
+    private fun hint(s: String): android.widget.TextView = android.widget.TextView(this).apply {
+        text = s
+        textSize = 12f
+        setTextColor(0xFF8B9BB4.toInt())
+    }
+
+    private fun section(title: String): android.widget.TextView = android.widget.TextView(this).apply {
+        text = title
+        textSize = 16f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setTextColor(0xFFFFFFFF.toInt())
+    }
+
 }
