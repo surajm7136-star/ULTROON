@@ -209,7 +209,16 @@ async function startExtraction(file){
   return {name:file.name,size:file.size,mime:file.type||"",kind:"pending",jobId:d.id,archiveLabel:kindLabel,label:kindLabel+" · extracting…"};
 }
 
+// Time-of-day greeting for the welcome line on the home screen.
+function greeting(){
+  const h=new Date().getHours();
+  return h<12?"Good morning":h<17?"Good afternoon":"Good evening";
+}
+
 export default function Home(){
+  // The greeting is set after mount, so the server and the browser never disagree about the time of day.
+  const [hello,setHello]=useState("Welcome");
+  useEffect(()=>{setHello(greeting())},[]);
   const [user,setUser]=useState(null),[authChecked,setAuthChecked]=useState(false),[delArm,setDelArm]=useState(false),[state,setState]=useState("idle"),[cap,setCap]=useState("Tap the orb or type a command."),[txt,setTxt]=useState("");
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
@@ -706,6 +715,13 @@ export default function Home(){
         </aside>
 
         <section className="ul-center">
+          <div className="ul-welcome">
+            <div>
+              <h2 className="ul-h2">{hello}{user?.name?`, ${user.name.split(" ")[0]}`:""}</h2>
+              <p className="ul-text-2">{user?"Ultron is ready. Tap the orb or pick a shortcut.":authChecked?"Sign in with Google to link your calendar, YouTube and memories.":"Checking your account…"}</p>
+            </div>
+            {authChecked&&!user&&<button className="ul-chip primary" onClick={connectGoogle}>Sign in</button>}
+          </div>
           <div className="ul-telem" aria-label="Status">
             <span>MODE<b>{stateLabel.toUpperCase()}</b></span>
             <span>VOICE<b>{vsel.kind.toUpperCase()}</b></span>
