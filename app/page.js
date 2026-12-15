@@ -230,6 +230,10 @@ export default function Home(){
   const [mems,setMems]=useState([]),[mi,setMi]=useState(""),[muted,setMuted]=useState(false),[wake,setWake]=useState(false);
   const [view,setView]=useState("home"),[history,setHistory]=useState([]),[filter,setFilter]=useState(""),[menu,setMenu]=useState("");
   useEffect(()=>{if(view==="chat")threadEnd.current?.scrollIntoView?.({block:"end",behavior:"smooth"})},[history.length,state,view]);
+  // Unread replies: the Chat badge counts replies that arrived since the chat was last opened.
+  const [seenAt,setSeenAt]=useState(null);
+  useEffect(()=>{let v=null;try{v=Number(localStorage.getItem("ul-seen"))||null}catch{}setSeenAt(v||Date.now())},[]);
+  useEffect(()=>{if(view==="chat"&&seenAt!=null){const n=Date.now();setSeenAt(n);try{localStorage.setItem("ul-seen",String(n))}catch{}}},[view]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showUpload,setShowUpload]=useState(false);
   const [files,setFiles]=useState([]),[fileNote,setFileNote]=useState("");
   async function addFiles(list){
@@ -591,6 +595,10 @@ export default function Home(){
 
   // ---- render helpers ----
   const sp={idle:40,listening:8,thinking:5,speaking:14}[state];
+  const NAV=[["home","🏠","Home"],["chat","💬","Chat"],["memory","🧠","Memory"],["settings","⚙️","Settings"]];
+  const unread=view==="chat"||seenAt==null?0:history.filter(h=>h.t>seenAt).length;
+  const badgeOf=v=>v==="chat"&&unread?(unread>9?"9+":String(unread)):v==="settings"&&authChecked&&!user?"!":"";
+  const navIndex=Math.max(0,NAV.findIndex(([v])=>v===view));
   const stateLabel={idle:"Ready",listening:"Listening…",thinking:"Thinking…",speaking:"Speaking…"}[state];
   const total=history.length;
   const last=history[0];
@@ -979,8 +987,10 @@ export default function Home(){
     </main>
 
     <nav className="ul-nav" aria-label="Main">
-      {[["home","🏠","Home"],["chat","💬","Chat"],["memory","🧠","Memory"],["settings","⚙️","Settings"]].map(([v,icon,label])=>
-        <button key={v} className={view===v?"on":""} aria-label={label} title={label} onClick={()=>{setView(v);setMenu("")}}>{icon}</button>)}
+      {NAV.map(([v,icon,label])=>{const n=badgeOf(v);return(
+        <button key={v} className={view===v?"on":""} aria-label={label+(n?`, ${n} new`:"")} aria-current={view===v?"page":undefined} title={label}
+          onClick={()=>{setView(v);setMenu("")}}>{icon}{n&&<span className="ul-badge-n" aria-hidden="true">{n}</span>}</button>);})}
+      <span className="ul-nav-ind" aria-hidden="true" style={{transform:`translateX(${navIndex*62}px)`}}/>
     </nav>
   </div>);
 }
