@@ -1,5 +1,6 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
+import {usePanelOpen,PanelToggle} from "../components/Panel";
 import {runDevice} from "../lib/device";
 import {readJson,friendlyError} from "../lib/client";
 import UploadPanel from "../components/UploadPanel";
@@ -36,7 +37,9 @@ function Row({icon,title,hint,children}){
   </div>;
 }
 function Card({title,action,tag,children,id}){
-  return <section id={id} className="ul-card ul-fade">{(title||action||tag)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}{tag&&<span className="ul-idx">{tag}</span>}</div>}{children}</section>;
+  const key=id||title||"card";
+  const [open,toggle]=usePanelOpen(key);
+  return <section id={id} className="ul-card ul-fade">{(title||action||tag)&&<div className="ul-head">{title&&<h3 className="ul-h">{title}</h3>}{action}{tag&&<span className="ul-idx">{tag}</span>}{title&&<PanelToggle open={open} onToggle={toggle} name={title}/>}</div>}<div hidden={!open}>{children}</div></section>;
 }
 
 const MAX_FILE=25*1024*1024;

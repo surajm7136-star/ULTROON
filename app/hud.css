@@ -371,3 +371,9 @@ input,button,textarea{font:inherit}
 .ul-note-main{min-width:0;display:flex;flex-direction:column;gap:2px}
 .ul-note-main b{overflow-wrap:anywhere}
 .ul-note-x{display:flex;gap:6px;flex-shrink:0}
+
+/* ---- shrink / expand panels ---- */
+.ul-panel-tog{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border-strong);background:transparent;color:var(--ice);font-family:var(--head);font-size:var(--fs-sm);font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;clip-path:var(--chamfer);flex-shrink:0;transition:border-color var(--dur-fast),color var(--dur-fast)}
+.ul-panel-tog:hover{border-color:var(--cyan);color:var(--cyan)}
+.ul-panel-tog span{font-size:10px}
+.panelbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px 0}

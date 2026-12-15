@@ -1,4 +1,5 @@
 "use client";
+import {usePanelOpen,PanelToggle} from "./Panel";
 import {useEffect,useState} from "react";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../lib/client";
@@ -20,6 +21,7 @@ function kind(name){
 const shortName=p=>p.replace(/^studio\/[^/]+\/(character|background)\//,"");
 
 export default function StudioPanel({onClose}){
+  const [open,toggle]=usePanelOpen("studio-chat");
   const [files,setFiles]=useState([]);
   const [uid,setUid]=useState("");
   const [busy,setBusy]=useState("");
@@ -93,8 +95,12 @@ export default function StudioPanel({onClose}){
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <strong style={{fontSize:16}}>Studio</strong>
         <a href="/studio" style={{color:"var(--cyan)",fontSize:14,textDecoration:"none"}}>Open showcase →</a>
-        <button onClick={onClose} style={{background:"none",border:"none",color:"var(--dim)",cursor:"pointer",fontSize:14}}>Close</button>
+        <span style={{display:"flex",gap:8,alignItems:"center"}}>
+          <PanelToggle open={open} onToggle={toggle} name="studio panel"/>
+          <button onClick={onClose} style={{background:"none",border:"none",color:"var(--dim)",cursor:"pointer",fontSize:14}}>Close</button>
+        </span>
       </div>
+      <div hidden={!open}>
       <p style={{fontSize:13,color:"var(--dim)",margin:"8px 0 0"}}>Upload 3D characters (.glb or .gltf) and backgrounds (an image, or a .glb/.gltf scene). Files up to 500 MB.</p>
 
       <label style={label}>Upload a character</label>
@@ -138,6 +144,7 @@ export default function StudioPanel({onClose}){
             {f.pathname.includes("/character/")?"Character: ":"Background: "}{shortName(f.pathname)} <span style={{color:"var(--dim)"}}>· {(f.size/1048576).toFixed(1)} MB</span>
           </div>
         ))}
+      </div>
       </div>
     </div>
   );
