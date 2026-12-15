@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {readJson,friendlyError} from "../../../lib/client";
+import {usePanelOpen,PanelToggle} from "../../../components/Panel";
 
 // The video library: every Short made in Studio, with its status and a player for finished ones.
 const CSS=`
@@ -37,6 +38,7 @@ const LABEL={queued:"Queued",running:"Rendering",uploaded:"Ready",failed:"Failed
 export default function VideoLibrary(){
   const [videos,setVideos]=useState(null);
   const [err,setErr]=useState("");
+  const [open,toggle]=usePanelOpen("studio-videos");
 
   async function load(){
     try{
@@ -73,6 +75,8 @@ export default function VideoLibrary(){
         {err&&<p className="err">{err}</p>}
         {videos===null&&<div className="empty">Loading…</div>}
         {videos&&videos.length===0&&!err&&<div className="empty">No videos yet. Make a Short in Studio and it will appear here.</div>}
+        <div className="panelbar"><span className="sub">Videos</span><PanelToggle open={open} onToggle={toggle} name="videos"/></div>
+        <div hidden={!open}>
         {videos&&videos.length>0&&(
           <div className="grid">
             {videos.map(v=>{
@@ -97,6 +101,7 @@ export default function VideoLibrary(){
             })}
           </div>
         )}
+        </div>
       </div>
     </main>
   );

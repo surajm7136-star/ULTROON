@@ -1,4 +1,5 @@
 "use client";
+import {usePanelOpen,PanelToggle} from "./Panel";
 import {useEffect,useState} from "react";
 
 // Upload a video to the signed-in user's YouTube channel, shown inside the chat page.
@@ -27,6 +28,7 @@ function sendFile(url,file,onProgress){
 }
 
 export default function UploadPanel({onClose}){
+  const [open,toggle]=usePanelOpen("upload");
   const [user,setUser]=useState(undefined); // undefined while checking the sign-in
   const [file,setFile]=useState(null);
   const [title,setTitle]=useState("");
@@ -83,10 +85,14 @@ export default function UploadPanel({onClose}){
   }
 
   return <section style={box}>
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,gap:8}}>
       <b style={{fontSize:16}}>Upload a video</b>
-      <button type="button" onClick={onClose} aria-label="Close upload" style={{background:"none",border:"none",color:"var(--dim)",fontSize:20,cursor:"pointer"}}>×</button>
+      <span style={{display:"flex",gap:8,alignItems:"center"}}>
+        <PanelToggle open={open} onToggle={toggle} name="upload panel"/>
+        <button type="button" onClick={onClose} aria-label="Close upload" style={{background:"none",border:"none",color:"var(--dim)",fontSize:20,cursor:"pointer"}}>×</button>
+      </span>
     </div>
+    <div hidden={!open}>
 
     {user===undefined&&<p style={{color:"var(--dim)"}}>Checking your sign-in…</p>}
 
@@ -141,5 +147,6 @@ export default function UploadPanel({onClose}){
 
     {msg&&<p style={{marginTop:12}}>{msg}</p>}
     {videoUrl&&<p><a href={videoUrl} target="_blank" rel="noreferrer" style={link}>Open on YouTube</a></p>}
+    </div>
   </section>;
 }

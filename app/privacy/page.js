@@ -10,11 +10,11 @@ export const metadata={
   openGraph:{type:"website",url:"/privacy",siteName:SITE_NAME,title:PRIVACY_TITLE,description:PRIVACY_DESCRIPTION},
 };
 const contact=process.env.CONTACT_EMAIL||"";
-const box={maxWidth:720,margin:"0 auto",padding:"28px 18px 60px",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif",lineHeight:1.6,color:"#EEF3FF",background:"#070B16",minHeight:"100vh"};
+const box={maxWidth:720,margin:"0 auto",padding:"28px 18px 60px",fontFamily:"var(--body)",lineHeight:1.6,color:"var(--ink)",background:"var(--void)",minHeight:"100vh"};
 export default function Privacy(){
   return <main style={box}>
     <h1 style={{fontSize:26,marginBottom:4}}>Ultron privacy policy</h1>
-    <p style={{color:"#8FA0C4",marginTop:0}}>Last updated: 2 December 2026</p>
+    <p style={{color:"var(--dim)",marginTop:0}}>Last updated: 2 December 2026</p>
 
     <h2 style={{fontSize:18,marginTop:24}}>What Ultron stores on the server</h2>
     <ul>
@@ -44,6 +44,6 @@ export default function Privacy(){
     </ul>
 
     <h2 style={{fontSize:18,marginTop:24}}>Contact</h2>
-    <p>{contact?<>Questions about this policy: <a href={"mailto:"+contact} style={{color:"#3CC8FF"}}>{contact}</a></>:"Questions about this policy: use the contact details on the Ultron store listing."}</p>
+    <p>{contact?<>Questions about this policy: <a href={"mailto:"+contact} style={{color:"var(--cyan)"}}>{contact}</a></>:"Questions about this policy: use the contact details on the Ultron store listing."}</p>
   </main>;
 }

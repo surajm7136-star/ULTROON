@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
 import StudioShowcase from "../../components/StudioShowcase";
+import {usePanelOpen,PanelToggle} from "../../components/Panel";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../../lib/client";
 import {renderCharacterThumb} from "../../lib/thumbs";
@@ -125,6 +126,8 @@ export default function StudioPage(){
   const [editing,setEditing]=useState(null);  // { path, text } while renaming a file
   const [size,setSize]=useState(1);
   const stageRef=useRef(null);
+  const [stageOpen,toggleStage]=usePanelOpen("studio-stage");
+  const [listOpen,toggleList]=usePanelOpen("studio-list");
 
   async function refresh(){
     try{
@@ -323,6 +326,8 @@ export default function StudioPage(){
         </div>
 
         <section className="glass" style={{padding:12}}>
+          <div className="panelbar"><span className="sub">Stage</span><PanelToggle open={stageOpen} onToggle={toggleStage} name="stage"/></div>
+          <div hidden={!stageOpen}>
           <StudioShowcase ref={stageRef} cast={cast} focus={focus} background={background} status={status}
             onStatus={setStatus} scale={size} onClips={(p,names)=>setClips(c=>({...c,[p]:names}))}/>
 
@@ -373,6 +378,7 @@ export default function StudioPage(){
               <button type="button" className="sizereset" onClick={()=>changeSize(1)} disabled={size===1}>Reset</button>
             </div>
           )}
+          </div>
         </section>
 
         <div className="tabs">
@@ -381,6 +387,8 @@ export default function StudioPage(){
         </div>
 
         <section className="glass">
+          <div className="panelbar"><span className="sub">{tab==="character"?"Characters":"Backgrounds"}</span><PanelToggle open={listOpen} onToggle={toggleList} name="list"/></div>
+          <div hidden={!listOpen}>
           {uploading&&<div className="note" style={{padding:"12px 16px",color:"var(--cyan)"}}>{uploading}</div>}
           {list.length===0&&<div className="empty">No {tab==="character"?"characters":"backgrounds"} yet. Use “+ Add file” to upload one.</div>}
           <div className="grid">
@@ -424,6 +432,7 @@ export default function StudioPage(){
                 </div>
               );
             })}
+          </div>
           </div>
         </section>
 
