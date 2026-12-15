@@ -1,20 +1,21 @@
 """Builds the Studio scene and renders it to PNG frames. Runs inside Blender, headless:
 
-  blender -b -P scripts/studio_scene.py -- <character> <background or -> <out_dir> <frames> <fps> <style>
+  blender -b -P scripts/studio_scene.py -- <cast.json> <background or -> <out_dir> <frames> <fps> <style> [scale]
 
-- The character is scaled to a 1.8 m person and stood on the ground at the origin.
-- If it has an animated skeleton (armature with an action), that animation plays as is.
-  If it has no animation, the whole character sways and bobs so it isn't still.
+- cast.json lists up to three characters: [{"file": ..., "emote": ...}, ...].
+- Each character is scaled to a 1.8 m person (times scale), stood on the ground, and placed side by side.
+- If an emote is given and the character has an action with that name, that action plays.
+  Otherwise an animated skeleton plays its own animation. A character with no animation sways and bobs.
 - The background is an image (shown as a backdrop) or a .glb/.gltf scene.
 - The camera moves in the chosen style ("orbit" or "push"), and the scene gets glow and sparkles.
 """
-import math, os, random, sys
+import json, math, os, random, sys
 
 import bpy
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-character, background, out_dir = argv[0], argv[1], argv[2]
+cast_path, background, out_dir = argv[0], argv[1], argv[2]
 frames, fps, style = int(argv[3]), int(argv[4]), argv[5]
 # Optional 7th argument: the user's size multiplier (1.0 = 1.8 m person).
 user_scale = float(argv[6]) if len(argv) > 6 else 1.0
@@ -65,36 +66,71 @@ def bounds(objs):
     return lo, hi
 
 
-# ---- character: scale to 1.8 m, stand on the ground, centred at the origin
-char_objs = import_model(character)
-root = bpy.data.objects.new("CharacterRoot", None)
-scene.collection.objects.link(root)
-for o in char_objs:
-    if o.parent is None:
-        o.parent = root
-bpy.context.view_layer.update()
-lo, hi = bounds(char_objs)
-height = max(hi.z - lo.z, 1e-6)
-s = 1.8 / height * user_scale
-root.scale = (s, s, s)
-bpy.context.view_layer.update()
-lo, hi = bounds(char_objs)
-root.location = Vector((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z))
-bpy.context.view_layer.update()
+# ---- characters: each scaled to 1.8 m, stood on the ground, placed side by side (up to three)
+SPACING = 1.0
 
-has_animation = any(
-    o.type == "ARMATURE" and o.animation_data and o.animation_data.action for o in char_objs
-)
-print("SKELETON:", "animated" if has_animation else "no animation")
 
-# Without an animation, sway and bob the whole character so it moves.
-if not has_animation:
-    for f in range(1, frames + 1):
-        t = (f - 1) / max(frames - 1, 1)
-        root.rotation_euler = (0, 0, math.sin(t * 2 * math.pi) * 0.12)
-        root.keyframe_insert("rotation_euler", frame=f)
-        root.delta_location = (0, 0, abs(math.sin(t * 4 * math.pi)) * 0.03)
-        root.keyframe_insert("delta_location", frame=f)
+def find_action(name):
+    want = name.strip().lower()
+    acts = list(bpy.data.actions)
+    for a in acts:
+        if a.name.lower() == want:
+            return a
+    for a in acts:
+        if want in a.name.lower():
+            return a
+    return None
+
+
+with open(cast_path, encoding="utf-8") as f:
+    cast = json.load(f)
+n = len(cast)
+for i, entry in enumerate(cast):
+    objs = import_model(entry["file"])
+    root = bpy.data.objects.new(f"CharacterRoot{i}", None)
+    scene.collection.objects.link(root)
+    for o in objs:
+        if o.parent is None:
+            o.parent = root
+    bpy.context.view_layer.update()
+    lo, hi = bounds(objs)
+    height = max(hi.z - lo.z, 1e-6)
+    s = 1.8 / height * user_scale
+    root.scale = (s, s, s)
+    bpy.context.view_layer.update()
+    lo, hi = bounds(objs)
+    x = (i - (n - 1) / 2) * SPACING
+    root.location = Vector((x - (lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z))
+    bpy.context.view_layer.update()
+
+    armature = next((o for o in objs if o.type == "ARMATURE"), None)
+    has_animation = any(o.type == "ARMATURE" and o.animation_data and o.animation_data.action for o in objs)
+    emote = str(entry.get("emote") or "")
+    if armature and emote:
+        act = find_action(emote)
+        if act:
+            if armature.animation_data is None:
+                armature.animation_data_create()
+            armature.animation_data.action = act
+            has_animation = True
+            print("EMOTE", i, ":", act.name)
+        else:
+            print("EMOTE NOT FOUND", i, ":", emote)
+    print("SKELETON", i, ":", "animated" if has_animation else "no animation")
+
+    # Without an animation, sway and bob the whole character so it moves.
+    if not has_animation:
+        for f in range(1, frames + 1):
+            t = (f - 1) / max(frames - 1, 1)
+            root.rotation_euler = (0, 0, math.sin(t * 2 * math.pi + i) * 0.12)
+            root.keyframe_insert("rotation_euler", frame=f)
+            root.delta_location = (0, 0, abs(math.sin(t * 4 * math.pi)) * 0.03)
+            root.keyframe_insert("delta_location", frame=f)
+
+# A wider group needs the camera further back, so every character stays in the 9:16 frame.
+span = SPACING * max(n - 1, 0) + 1.2
+zoom = max(1.0, (span / 0.27) / 4.6)
+print("CAST:", n, "zoom:", round(zoom, 2))
 
 # ---- background
 def add_plane(size_x, size_y, location, rotation):
@@ -172,10 +208,10 @@ track.up_axis = "UP_Y"
 for f in range(1, frames + 1):
     t = (f - 1) / max(frames - 1, 1)
     if style == "push":
-        radius = 6.0 + (3.6 - 6.0) * t
+        radius = (6.0 + (3.6 - 6.0) * t) * zoom
         angle = 0.0
     else:  # orbit
-        radius = 4.6
+        radius = 4.6 * zoom
         angle = math.radians(-18 + 36 * t)
     cam.location = (radius * math.sin(angle), -radius * math.cos(angle), 1.3)
     cam.keyframe_insert("location", frame=f)
