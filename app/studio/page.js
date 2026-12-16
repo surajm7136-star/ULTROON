@@ -3,6 +3,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import StudioShowcase from "../../components/StudioShowcase";
 import {PanelGroup,usePanelOpen,PanelToggle} from "../../components/Panel";
 import {Icon} from "../../components/Icon";
+import ClaudePanel from "../../components/ClaudePanel";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../../lib/client";
 import {renderCharacterThumb} from "../../lib/thumbs";
@@ -436,6 +437,8 @@ export default function StudioPage(){
           </div>
           </div>
         </section>
+
+        <ClaudePanel />
 
         {openMake&&(
           <section className="glass make" style={{marginTop:18}}>
