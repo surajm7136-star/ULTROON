@@ -1,7 +1,8 @@
 "use client";
-// Interactive download page: animated orb, draggable floating orb, illustrated screens,
-// filterable features and a clickable install checklist. Every screen shown here is an
-// illustration built from the app's design tokens, not a capture of anyone's device.
+// Interactive download page: animated orb, draggable floating orb, screens, a user guide,
+// filterable features and an install checklist. Home and Chat use real screenshots with
+// personal details cropped out. Orb and Studio screens are illustrations built from the
+// app's design tokens.
 import { useRef, useState } from "react";
 import { Icon } from "./Icon";
 
@@ -48,10 +49,10 @@ const STEPS = [
 ];
 
 const SCREENS = [
-  { id: "home", label: "Home" },
-  { id: "chat", label: "Chat" },
-  { id: "orb", label: "Floating orb" },
-  { id: "studio", label: "Studio" },
+  { id: "home", label: "Home", real: true, text: "Your status at a glance: mode, voice, memory and link, around the orb." },
+  { id: "chat", label: "Chat", real: true, text: "Type or speak. Filter the conversation, then copy, replay or ask again on any reply." },
+  { id: "orb", label: "Floating orb", real: false, text: "The floating orb sits over other apps so Ultron is one tap away." },
+  { id: "studio", label: "Studio", real: false, text: "Make shorts from your own characters and backgrounds, then find them in the library." },
 ];
 
 const GUIDE = [
@@ -72,51 +73,67 @@ const FAQ = [
   ["My file will not attach", "Files must not be empty. Save the file to your phone's Downloads folder first, then attach it again."],
 ];
 
+const SECTIONS = [
+  ["screens", "Screens"],
+  ["try", "Try the orb"],
+  ["guide", "How to use"],
+  ["features", "Features"],
+  ["specs", "Specs"],
+  ["install", "Install"],
+];
+
 const css = `
-.dl{max-width:980px;margin:0 auto;padding:28px 16px 64px;font-family:var(--body);color:var(--ink);background:var(--void);min-height:100vh;line-height:1.6}
-.dl a{color:var(--cyan)}
-.dl-sec{margin-top:52px}
+.dl{max-width:980px;margin:0 auto;padding:28px 16px 40px;font-family:var(--body);color:var(--ink);background:var(--void);min-height:100vh;line-height:1.6;box-sizing:border-box;overflow-x:hidden}
+.dl a:not(.dl-btn){color:var(--cyan)}
+.dl-sec{margin-top:52px;scroll-margin-top:20px}
 .dl-h2{font-family:var(--head);font-size:22px;letter-spacing:.1em;text-transform:uppercase;color:var(--text);margin:0 0 6px}
 .dl-lede{color:var(--dim);margin:0 0 18px}
 .dl-card{padding:20px;clip-path:var(--chamfer)}
 .dl-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:28px;align-items:center}
+.dl-hero>div{min-width:0}
 .dl-title{font-family:var(--head);font-size:clamp(36px,6vw,58px);letter-spacing:.14em;text-transform:uppercase;margin:0;color:var(--info);line-height:1}
 .dl-sub{color:var(--dim);font-size:17px;margin:14px 0 22px;max-width:52ch}
 .dl-badges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
 .dl-badge{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ice);border:1px solid var(--line);padding:4px 10px;clip-path:var(--chamfer)}
 .dl-btns{display:flex;flex-wrap:wrap;gap:12px}
-.dl-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:12px 20px;font-family:var(--head);font-size:17px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;color:var(--void);background:var(--cyan);clip-path:var(--chamfer);border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,filter .2s}
+.dl-btn,.dl-btn:visited{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:12px 20px;font-family:var(--head);font-size:17px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;color:var(--void);background:var(--cyan);clip-path:var(--chamfer);border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,filter .2s}
 .dl-btn:hover{transform:translateY(-2px);box-shadow:0 0 24px rgba(34,211,238,.45);filter:brightness(1.06)}
-.dl-btn.alt{background:transparent;color:var(--ice);border:1px solid var(--border-strong)}
+.dl-btn.alt,.dl-btn.alt:visited{background:transparent;color:var(--ice);border:1px solid var(--border-strong)}
 .dl-btn.alt:hover{box-shadow:0 0 18px rgba(125,211,252,.25)}
-.dl-btn:focus-visible,.dl-tab:focus-visible,.dl-chip:focus-visible,.dl-step:focus-visible,.dl-orbbtn:focus-visible,.dl-drag:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.dl-btn:focus-visible,.dl-tab:focus-visible,.dl-chip:focus-visible,.dl-step:focus-visible,.dl-gstep:focus-visible,.dl-orbbtn:focus-visible,.dl-drag:focus-visible,.dl-qlink:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 .dl-meta{color:var(--dim);font-size:13px;margin:12px 0 0}
 .dl-copied{color:var(--ok);font-size:13px;margin-left:4px}
-.dl-orbbtn{all:unset;display:block;margin:0 auto;cursor:pointer;width:min(320px,72vw);aspect-ratio:1;border-radius:50%}
-.dl-orb{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 0 16px rgba(34,211,238,.35));transition:filter .4s}
+.dl-logo-orb{width:76px;height:76px;margin:0 0 16px}
+.dl-logo-orb .dl-orbbtn{width:76px}
+.dl-orbbtn{all:unset;box-sizing:border-box;position:relative;display:block;margin:0 auto;cursor:pointer;width:min(300px,70vw);aspect-ratio:1/1;border-radius:50%;z-index:1}
+.dl-orb{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 0 16px rgba(34,211,238,.35));transition:filter .4s}
 .dl-orb .dl-spin{transform-box:view-box;transform-origin:200px 200px;animation:dlSpin 40s linear infinite}
-.dl-orb .dl-rev{animation-name:dlSpinRev;animation-duration:26s}
+.dl-orb .dl-rev{transform-box:view-box;transform-origin:200px 200px;animation:dlSpinRev 26s linear infinite}
 .dl-orb .dl-core{transform-box:fill-box;transform-origin:center;animation:dlPulse 3.5s ease-in-out infinite}
 .dl-orb.boost{filter:drop-shadow(0 0 22px rgba(245,158,11,.5))}
 .dl-orb.boost .dl-spin{animation-duration:8s}
 .dl-orb.boost .dl-rev{animation-duration:5s}
 .dl-orb.boost .dl-core{animation-duration:1.1s}
-.dl-hint{font-family:var(--mono);font-size:12px;color:var(--dim);text-align:center;margin-top:8px;letter-spacing:.06em}
-.dl-stage{position:relative;display:grid;place-items:center}
-.dl-stage::before{content:"";position:absolute;inset:-10%;border-radius:50%;background:radial-gradient(circle,rgba(34,211,238,.18),transparent 60%);animation:dlPulse 5s ease-in-out infinite;pointer-events:none}
+.dl-hint{font-family:var(--mono);font-size:12px;color:var(--dim);text-align:center;margin:10px 0 0;letter-spacing:.06em}
+.dl-stage{position:relative;display:grid;place-items:center;min-width:0;max-width:100%;overflow:hidden;padding:12px 0}
+.dl-stage::before{content:"";position:absolute;left:50%;top:50%;width:120%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(34,211,238,.18),transparent 60%);animation:dlPulse 5s ease-in-out infinite;pointer-events:none}
 @keyframes dlSpin{to{transform:rotate(360deg)}}
 @keyframes dlSpinRev{to{transform:rotate(-360deg)}}
 @keyframes dlPulse{0%,100%{opacity:.7;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
-@keyframes dlBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes dlBob2{0%,100%{translate:0 0}50%{translate:0 -6px}}
+@keyframes dlFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.dl-quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
+.dl-qlink{font-family:var(--head);font-size:13px;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;color:var(--ice);border:1px solid var(--line);padding:6px 12px;clip-path:var(--chamfer);transition:border-color .2s,color .2s}
+.dl-qlink:hover{border-color:var(--cyan);color:var(--cyan)}
 .dl-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
 .dl-tab{font-family:var(--head);font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:8px 14px;background:transparent;color:var(--dim);border:1px solid var(--line);cursor:pointer;clip-path:var(--chamfer);transition:color .2s,border-color .2s,background .2s}
 .dl-tab:hover{color:var(--text)}
 .dl-tab[aria-selected="true"]{color:var(--void);background:var(--cyan);border-color:var(--cyan)}
-.dl-shotwrap{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:24px;align-items:center}
-.dl-phone{position:relative;width:100%;max-width:260px;aspect-ratio:9/19;margin:0 auto;border:2px solid var(--border-strong);border-radius:30px;background:var(--panel);overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.5),0 0 30px rgba(34,211,238,.12)}
+.dl-shotwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:24px;align-items:start}
+.dl-phone{position:relative;width:100%;max-width:260px;aspect-ratio:9/19;margin:0 auto;border:2px solid var(--border-strong);border-radius:30px;background:var(--panel);overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.5),0 0 30px rgba(34,211,238,.12);transition:box-shadow .3s}
+.dl-phone:hover{box-shadow:0 18px 50px rgba(0,0,0,.5),0 0 40px rgba(34,211,238,.22)}
 .dl-phone-in{position:absolute;inset:0;padding:34px 14px 14px;display:flex;flex-direction:column;gap:10px;animation:dlFade .45s ease both}
-@keyframes dlFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.dl-real{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;display:block;animation:dlFade .45s ease both}
 .dl-sbar{font-family:var(--mono);font-size:11px;color:var(--dim);display:flex;justify-content:space-between}
 .dl-h{font-family:var(--head);font-size:18px;letter-spacing:.06em;color:var(--text);margin:4px 0 0}
 .dl-mini-card{border:1px solid var(--line);padding:10px;background:rgba(34,211,238,.04);clip-path:var(--chamfer);font-size:12px;color:var(--body)}
@@ -128,18 +145,26 @@ const css = `
 .dl-tile{aspect-ratio:1;border:1px solid var(--line);background:linear-gradient(160deg,rgba(34,211,238,.18),rgba(5,8,11,.2));display:grid;place-items:end start;padding:6px;font-size:10px;color:var(--ice);font-family:var(--mono);clip-path:var(--chamfer)}
 .dl-tile.t2{background:linear-gradient(200deg,rgba(245,158,11,.18),rgba(5,8,11,.2))}
 .dl-tile.t3{background:linear-gradient(120deg,rgba(125,211,252,.2),rgba(5,8,11,.2))}
-.dl-appbg{position:absolute;inset:0;background:linear-gradient(180deg,#132033,#0b1220 60%,#070b12);opacity:.95}
+.dl-appbg{position:absolute;inset:0;background:linear-gradient(180deg,#132033,#0b1220 60%,#070b12)}
 .dl-appline{position:absolute;left:14px;right:14px;height:9px;border-radius:4px;background:rgba(255,255,255,.07)}
 .dl-sheet{position:absolute;left:10px;right:10px;bottom:10px;padding:12px;border:1px solid var(--border-strong);background:rgba(5,8,11,.88);clip-path:var(--chamfer);font-size:12px}
-.dl-mini{position:absolute;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#E6FBFF,#22D3EE 45%,rgba(34,211,238,0) 72%);box-shadow:0 0 18px rgba(34,211,238,.6);animation:dlPulse 2.8s ease-in-out infinite,dlBob2 3.2s ease-in-out infinite;cursor:grab;touch-action:none;user-select:none}
-.dl-mini.dragging{cursor:grabbing;animation:none;box-shadow:0 0 26px rgba(245,158,11,.7)}
+.dl-mini{position:absolute;width:44px;height:44px;cursor:grab;touch-action:none;user-select:none;animation:dlBob2 3.2s ease-in-out infinite}
+.dl-mini.dragging{cursor:grabbing;animation:none}
+.dl-minisvg{display:block;width:100%;height:100%;overflow:visible;animation:dlPulse 2.8s ease-in-out infinite}
+.dl-mini.dragging .dl-minisvg{animation:none}
 .dl-shotcopy{color:var(--body);font-size:15px}
-.dl-shotcopy h3{font-family:var(--head);text-transform:uppercase;letter-spacing:.08em;font-size:18px;margin:0 0 8px;color:var(--text)}
+.dl-shotcopy h3{font-family:var(--head);text-transform:uppercase;letter-spacing:.08em;font-size:18px;margin:0 0 8px;color:var(--text);display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dl-tagreal{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--ice);border:1px solid var(--line);padding:2px 8px;clip-path:var(--chamfer)}
+.dl-tagill{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--dim);border:1px solid var(--line);padding:2px 8px;clip-path:var(--chamfer)}
+.dl-wideshot{margin:16px 0 0;padding:10px;background:var(--glass);border:1px solid var(--border);clip-path:var(--chamfer)}
+.dl-wideshot img{display:block;width:100%;height:auto;border-radius:6px}
+.dl-wideshot figcaption{margin-top:8px;color:var(--dim);font-size:13px}
 .dl-drag-zone{position:relative;height:250px;border:1px dashed var(--border-strong);clip-path:var(--chamfer);background:repeating-linear-gradient(0deg,rgba(34,211,238,.04) 0 1px,transparent 1px 26px),repeating-linear-gradient(90deg,rgba(34,211,238,.04) 0 1px,transparent 1px 26px);overflow:hidden;touch-action:none}
 .dl-drag-label{position:absolute;top:12px;left:14px;font-family:var(--mono);font-size:12px;color:var(--dim);pointer-events:none}
 .dl-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
 .dl-chip{font-family:var(--head);font-size:13px;letter-spacing:.08em;text-transform:uppercase;padding:6px 12px;background:transparent;color:var(--dim);border:1px solid var(--line);cursor:pointer;clip-path:var(--chamfer);transition:color .2s,border-color .2s}
 .dl-chip[aria-pressed="true"]{color:var(--cyan);border-color:var(--cyan);background:rgba(34,211,238,.08)}
+.dl-chip:disabled{opacity:.4;cursor:default}
 .dl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
 .dl-feat{padding:16px;clip-path:var(--chamfer);background:var(--glass);border:1px solid var(--border);transition:transform .25s,border-color .25s,box-shadow .25s;animation:dlFade .35s ease both}
 .dl-feat:hover{transform:translateY(-3px);border-color:var(--cyan);box-shadow:0 10px 30px rgba(34,211,238,.12)}
@@ -163,7 +188,6 @@ details.dl-details summary:focus-visible{outline:2px solid var(--amber)}
 .dl-gsteps{margin:0;padding:0;list-style:none;display:grid;gap:6px}
 .dl-gstep{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--line);clip-path:var(--chamfer);cursor:pointer;color:var(--dim);font-family:var(--head);font-size:15px;letter-spacing:.06em;text-transform:uppercase;transition:color .2s,border-color .2s,background .2s}
 .dl-gstep:hover{color:var(--text);border-color:var(--border-strong)}
-.dl-gstep:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 .dl-gstep[aria-current="step"]{color:var(--void);background:var(--cyan);border-color:var(--cyan)}
 .dl-gstep .n{flex:none;width:28px;height:28px;display:grid;place-items:center;font-family:var(--mono);border:1px solid var(--line);clip-path:var(--chamfer)}
 .dl-gpanel{padding:24px;clip-path:var(--chamfer);min-height:320px;animation:dlFade .35s ease both}
@@ -177,21 +201,23 @@ details.dl-details summary:focus-visible{outline:2px solid var(--amber)}
 .dl-todo li{display:flex;gap:10px;align-items:flex-start;color:var(--body)}
 .dl-todo li::before{content:"";flex:none;width:8px;height:8px;margin-top:9px;background:var(--cyan);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
 .dl-gnav{display:flex;justify-content:space-between;gap:10px;margin-top:18px;flex-wrap:wrap}
-.dl-chip:disabled{opacity:.4;cursor:default}
 .dl-note{color:var(--dim);font-size:14px}
 .dl-h3{font-family:var(--head);font-size:17px;letter-spacing:.08em;text-transform:uppercase;color:var(--ice);margin:34px 0 8px}
 .dl-faq-a{color:var(--body);margin:6px 0 0 0}
-.dl-links{display:flex;flex-wrap:wrap;gap:16px;margin-top:36px;font-size:15px}
+.dl-foot{margin-top:56px;padding-top:22px;border-top:1px solid var(--line);display:grid;gap:12px;color:var(--dim);font-size:14px}
+.dl-foot-links{display:flex;flex-wrap:wrap;gap:16px}
 @media (max-width:780px){.dl-hero{grid-template-columns:1fr}.dl-shotwrap{grid-template-columns:1fr}.dl-guide{grid-template-columns:1fr}.dl-tbl th{width:44%}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.dl-feat{animation:none}}
 `;
 
-function MainOrb({ boost, onClick }) {
+// The Ultron orb. Used big in the hero and small as the logo.
+function MainOrb({ boost, onClick, uid }) {
+  const g = `dlGlow-${uid}`;
   return (
     <button type="button" className="dl-orbbtn" onClick={onClick} aria-label="Ultron orb. Tap to wake it up.">
       <svg viewBox="0 0 400 400" className={"dl-orb" + (boost ? " boost" : "")} aria-hidden="true">
         <defs>
-          <radialGradient id="dlGlow">
+          <radialGradient id={g}>
             <stop offset="0" stopColor="#E6FBFF" stopOpacity=".95" />
             <stop offset=".35" stopColor="#22D3EE" stopOpacity=".55" />
             <stop offset="1" stopColor="#22D3EE" stopOpacity="0" />
@@ -212,25 +238,33 @@ function MainOrb({ boost, onClick }) {
           <path d="M200 200 L200 62 A138 138 0 0 1 297.6 102.4 Z" fill="rgba(34,211,238,.16)" />
         </g>
         <circle cx="200" cy="200" r="104" fill="none" stroke="#22D3EE" strokeWidth="1" opacity=".45" />
-        <circle cx="200" cy="200" r="92" fill="url(#dlGlow)" className="dl-core" />
+        <circle cx="200" cy="200" r="92" fill={`url(#${g})`} className="dl-core" />
         <circle cx="200" cy="200" r="40" fill="#E6FBFF" className="dl-core" />
       </svg>
     </button>
   );
 }
 
-function ScreenMock({ id }) {
-  if (id === "home") {
-    return (
-      <div className="dl-phone-in">
-        <div className="dl-sbar"><span>9:41</span><span>LINK ONLINE</span></div>
-        <div className="dl-h">Good evening</div>
-        <div className="dl-mini-card"><b>Upcoming</b>Sample event · 6:00 PM</div>
-        <div className="dl-mini-card"><b>Memory</b>Sample note Ultron keeps for you</div>
-        <div className="dl-mini-card"><b>Videos</b>Latest uploads from your channel</div>
-      </div>
-    );
-  }
+// Small orb used for the floating-orb demo and the illustrated phone screen.
+function MiniOrb() {
+  return (
+    <svg viewBox="0 0 44 44" className="dl-minisvg" aria-hidden="true">
+      <defs>
+        <radialGradient id="dlMiniGlow">
+          <stop offset="0" stopColor="#E6FBFF" stopOpacity="1" />
+          <stop offset=".45" stopColor="#22D3EE" stopOpacity=".85" />
+          <stop offset="1" stopColor="#22D3EE" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="22" cy="22" r="22" fill="url(#dlMiniGlow)" />
+      <circle cx="22" cy="22" r="15" fill="none" stroke="#22D3EE" strokeOpacity=".6" strokeDasharray="3 4" />
+      <circle cx="22" cy="22" r="8" fill="#E6FBFF" />
+    </svg>
+  );
+}
+
+// Illustrated screens (drawn, not captured). Home and Chat use real screenshots instead.
+function IllustratedScreen({ id }) {
   if (id === "chat") {
     return (
       <div className="dl-phone-in">
@@ -249,7 +283,7 @@ function ScreenMock({ id }) {
         <div className="dl-appline" style={{ top: 44 }} />
         <div className="dl-appline" style={{ top: 66, width: "60%" }} />
         <div className="dl-appline" style={{ top: 88 }} />
-        <div className="dl-mini" style={{ top: 120, right: 14 }} />
+        <div className="dl-mini" style={{ top: 120, right: 14 }}><MiniOrb /></div>
         <div className="dl-sheet">
           <div style={{ fontFamily: "var(--head)", color: "var(--info)", letterSpacing: ".06em", textTransform: "uppercase", fontSize: 12 }}>Ask Ultron</div>
           <div style={{ color: "var(--dim)", marginTop: 4 }}>Shown over another app. Tap the orb to speak.</div>
@@ -330,8 +364,67 @@ function FloatingDemo() {
         onPointerUp={onUp}
         onPointerCancel={onUp}
         onKeyDown={onKey}
-      />
+      >
+        <MiniOrb />
+      </div>
     </div>
+  );
+}
+
+function ScreensSection() {
+  const [screen, setScreen] = useState("home");
+  const cur = SCREENS.find((s) => s.id === screen);
+  function tabKey(e) {
+    const i = SCREENS.findIndex((s) => s.id === screen);
+    if (e.key === "ArrowRight") { e.preventDefault(); setScreen(SCREENS[(i + 1) % SCREENS.length].id); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); setScreen(SCREENS[(i - 1 + SCREENS.length) % SCREENS.length].id); }
+  }
+  return (
+    <section className="dl-sec" id="screens" aria-labelledby="shots">
+      <h2 id="shots" className="dl-h2">See it in action</h2>
+      <p className="dl-lede">Pick a screen. Home and Chat are real screenshots of the app, with personal details removed.</p>
+      <div className="dl-shotwrap">
+        <div>
+          <div className="dl-tabs" role="tablist" aria-label="App screens" onKeyDown={tabKey}>
+            {SCREENS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                id={`tab-${s.id}`}
+                aria-selected={screen === s.id}
+                aria-controls="screen-panel"
+                tabIndex={screen === s.id ? 0 : -1}
+                className="dl-tab"
+                onClick={() => setScreen(s.id)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <div className="dl-shotcopy">
+            <h3>
+              {cur.label}
+              <span className={cur.real ? "dl-tagreal" : "dl-tagill"}>{cur.real ? "Real screenshot" : "Illustration"}</span>
+            </h3>
+            <p>{cur.text}</p>
+          </div>
+          {screen === "chat" && (
+            <figure className="dl-wideshot">
+              <img src="/download/screenshot-chat.jpg" alt="Ultron chat filter chips: All, General, Channel, Calendar, Device, Memory" loading="lazy" />
+              <figcaption>From the app: filter the conversation by topic.</figcaption>
+            </figure>
+          )}
+        </div>
+        <div className="dl-phone" role="tabpanel" id="screen-panel" aria-labelledby={`tab-${screen}`} key={screen}>
+          {screen === "home" ? (
+            <img className="dl-real" src="/download/screenshot-home.jpg" alt="Ultron home screen: status tiles and the orb" loading="lazy" />
+          ) : (
+            <IllustratedScreen id={screen} />
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -343,8 +436,8 @@ function GuideSection() {
     if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
   }
   return (
-    <section className="dl-sec" aria-labelledby="guide">
-      <h2 id="guide" className="dl-h2">How to use Ultron</h2>
+    <section className="dl-sec" id="guide" aria-labelledby="guide-h">
+      <h2 id="guide-h" className="dl-h2">How to use Ultron</h2>
       <p className="dl-lede">{GUIDE.length} short steps, from sign-in to your first Short. Pick a step, or use Next.</p>
       <div className="dl-progress" aria-hidden="true"><i style={{ width: `${((i + 1) / GUIDE.length) * 100}%` }} /></div>
       <div className="dl-guide">
@@ -390,7 +483,6 @@ function GuideSection() {
 export default function DownloadPage({ apkUrl, version }) {
   const [boost, setBoost] = useState(false);
   const boostTimer = useRef(null);
-  const [screen, setScreen] = useState("home");
   const [filter, setFilter] = useState("All");
   const [done, setDone] = useState([]);
   const [copied, setCopied] = useState(false);
@@ -414,19 +506,16 @@ export default function DownloadPage({ apkUrl, version }) {
       setCopied(false);
     }
   }
-  function tabKey(e) {
-    const i = SCREENS.findIndex((s) => s.id === screen);
-    if (e.key === "ArrowRight") { e.preventDefault(); setScreen(SCREENS[(i + 1) % SCREENS.length].id); }
-    if (e.key === "ArrowLeft") { e.preventDefault(); setScreen(SCREENS[(i - 1 + SCREENS.length) % SCREENS.length].id); }
-  }
 
   return (
-    <main className="dl">
+    <main className="dl" id="top">
       <style dangerouslySetInnerHTML={{ __html: css }} />
 
       <section className="dl-hero">
         <div>
-          <img src="/icon-512.png" width="72" height="72" alt="Ultron logo" style={{ display: "block", marginBottom: 14, borderRadius: "50%", boxShadow: "0 0 24px rgba(34,211,238,.25)" }} />
+          <div className="dl-logo-orb">
+            <MainOrb boost={boost} onClick={wake} uid="logo" />
+          </div>
           <h1 className="dl-title">Ultron</h1>
           <p className="dl-sub">A voice and chat assistant with a floating orb, your memories, your Google account and a studio for short videos. Free to download for Android, and it also works in your browser.</p>
           <div className="dl-badges" aria-label="Highlights">
@@ -450,61 +539,30 @@ export default function DownloadPage({ apkUrl, version }) {
             </button>
             {copied && <span className="dl-copied" role="status">Copied</span>}
           </p>
+          <nav className="dl-quick" aria-label="Jump to section">
+            {SECTIONS.map(([id, label]) => (
+              <a key={id} className="dl-qlink" href={`#${id}`}>{label}</a>
+            ))}
+          </nav>
         </div>
         <div className="dl-stage">
-          <MainOrb boost={boost} onClick={wake} />
+          <MainOrb boost={boost} onClick={wake} uid="main" />
         </div>
       </section>
       <p className="dl-hint">TAP THE ORB · {boost ? "WAKING UP" : "IDLE"}</p>
 
-      <section className="dl-sec" aria-labelledby="shots">
-        <h2 id="shots" className="dl-h2">See it in action</h2>
-        <p className="dl-lede">Illustrated previews of the main screens. Pick a screen to see it.</p>
-        <div className="dl-shotwrap">
-          <div>
-            <div className="dl-tabs" role="tablist" aria-label="App screens" onKeyDown={tabKey}>
-              {SCREENS.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="tab"
-                  id={`tab-${s.id}`}
-                  aria-selected={screen === s.id}
-                  aria-controls="screen-panel"
-                  tabIndex={screen === s.id ? 0 : -1}
-                  className="dl-tab"
-                  onClick={() => setScreen(s.id)}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            <div className="dl-shotcopy">
-              <h3>{SCREENS.find((s) => s.id === screen).label}</h3>
-              <p>{{
-                home: "Your day at a glance: upcoming events, saved memories and your latest videos.",
-                chat: "Type or speak. Replies can be read aloud, and you can copy or ask again.",
-                orb: "The floating orb sits over other apps so Ultron is one tap away.",
-                studio: "Make shorts from your own characters and backgrounds, then find them in the library.",
-              }[screen]}</p>
-            </div>
-          </div>
-          <div className="dl-phone" role="tabpanel" id="screen-panel" aria-labelledby={`tab-${screen}`} key={screen}>
-            <ScreenMock id={screen} />
-          </div>
-        </div>
-      </section>
+      <ScreensSection />
 
-      <section className="dl-sec" aria-labelledby="try">
-        <h2 id="try" className="dl-h2">Try the floating orb</h2>
+      <section className="dl-sec" id="try" aria-labelledby="try-h">
+        <h2 id="try-h" className="dl-h2">Try the floating orb</h2>
         <p className="dl-lede">Drag it anywhere. Let go and it snaps to the nearest edge. On a keyboard, focus it and use the arrow keys.</p>
         <FloatingDemo />
       </section>
 
       <GuideSection />
 
-      <section className="dl-sec" aria-labelledby="features">
-        <h2 id="features" className="dl-h2">Features</h2>
+      <section className="dl-sec" id="features" aria-labelledby="features-h">
+        <h2 id="features-h" className="dl-h2">Features</h2>
         <p className="dl-lede">Filter by what you want to do.</p>
         <div className="dl-filters" role="group" aria-label="Filter features">
           {CATEGORIES.map((c) => (
@@ -523,8 +581,8 @@ export default function DownloadPage({ apkUrl, version }) {
         </div>
       </section>
 
-      <section className="dl-sec" aria-labelledby="specs">
-        <h2 id="specs" className="dl-h2">Specifications</h2>
+      <section className="dl-sec" id="specs" aria-labelledby="specs-h">
+        <h2 id="specs-h" className="dl-h2">Specifications</h2>
         <div className="dl-card ul-glass">
           <table className="dl-tbl">
             <tbody>
@@ -549,8 +607,8 @@ export default function DownloadPage({ apkUrl, version }) {
         </details>
       </section>
 
-      <section className="dl-sec" aria-labelledby="install">
-        <h2 id="install" className="dl-h2">How to install</h2>
+      <section className="dl-sec" id="install" aria-labelledby="install-h">
+        <h2 id="install-h" className="dl-h2">How to install</h2>
         <p className="dl-lede">Tick the steps off as you go.</p>
         <div className="dl-card ul-glass">
           <div className="dl-progress" aria-hidden="true"><i style={{ width: `${(done.length / STEPS.length) * 100}%` }} /></div>
@@ -568,10 +626,14 @@ export default function DownloadPage({ apkUrl, version }) {
         </div>
       </section>
 
-      <nav className="dl-links" aria-label="More information">
-        <a href="/privacy">Privacy policy</a>
-        <a href="/">Back to Ultron</a>
-      </nav>
+      <footer className="dl-foot">
+        <div className="dl-foot-links">
+          <a href="/privacy">Privacy policy</a>
+          <a href="/">Back to Ultron</a>
+          <a href="#top">Back to top</a>
+        </div>
+        <p className="dl-meta" style={{ margin: 0 }}>ULTRON version {version}. Illustrations on this page are drawings, not captures of anyone's device.</p>
+      </footer>
     </main>
   );
 }
