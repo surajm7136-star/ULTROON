@@ -1,11 +1,11 @@
 "use client";
-// Studio panel that connects Claude to the owner's Studio. Shown only to the owner.
+// Studio panel that connects the signed-in user's Claude to their own Studio.
 import {useEffect,useState} from "react";
 import {usePanelOpen,PanelToggle} from "./Panel";
 
 export default function ClaudePanel(){
   const [open,toggle]=usePanelOpen("studio-claude");
-  const [state,setState]=useState(null);   // {owner, connected}
+  const [state,setState]=useState(null);   // {signedIn, connected}
   const [key,setKey]=useState("");         // shown once, right after it is made
   const [url,setUrl]=useState("");
   const [busy,setBusy]=useState(false);
@@ -13,10 +13,10 @@ export default function ClaudePanel(){
   const [copied,setCopied]=useState("");
 
   useEffect(()=>{
-    fetch("/api/mcp/token",{cache:"no-store"}).then(r=>r.json()).then(setState).catch(()=>setState({owner:false}));
+    fetch("/api/mcp/token",{cache:"no-store"}).then(r=>r.json()).then(setState).catch(()=>setState({signedIn:false}));
   },[]);
 
-  if(!state||!state.owner)return null;
+  if(!state||!state.signedIn)return null;
 
   async function createKey(){
     setBusy(true);setErr("");
@@ -25,7 +25,7 @@ export default function ClaudePanel(){
       const j=await r.json();
       if(!r.ok)throw new Error(j.error||"Could not make a key.");
       setKey(j.key);setUrl(j.url);
-      setState({owner:true,connected:true});
+      setState({signedIn:true,connected:true});
     }catch(e){setErr(e.message)}
     finally{setBusy(false)}
   }
@@ -36,7 +36,7 @@ export default function ClaudePanel(){
       const r=await fetch("/api/mcp/token",{method:"DELETE"});
       if(!r.ok)throw new Error("Could not disconnect. Try again.");
       setKey("");setUrl("");
-      setState({owner:true,connected:false});
+      setState({signedIn:true,connected:false});
     }catch(e){setErr(e.message)}
     finally{setBusy(false)}
   }

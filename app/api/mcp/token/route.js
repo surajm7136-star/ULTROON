@@ -1,21 +1,19 @@
 import {currentUid} from "../../../../lib/auth";
-import {isOwner} from "../../../../lib/owner";
 import {rotateKey,revokeKey,hasKey} from "../../../../lib/mcpTokens";
 
-// The owner's Claude connection. GET shows whether it is connected, POST makes a new key (shown once),
-// DELETE disconnects. Only the owner can use any of them.
+// A user's Claude connection. GET shows whether it is connected, POST makes a new key (shown once),
+// DELETE disconnects. Each user manages only their own key.
 export const dynamic="force-dynamic";
 
 export async function GET(request){
   const uid=await currentUid(request);
-  if(!uid)return Response.json({signedIn:false,owner:false});
-  const owner=isOwner(uid);
-  return Response.json({signedIn:true,owner,connected:owner?await hasKey(uid):false});
+  if(!uid)return Response.json({signedIn:false});
+  return Response.json({signedIn:true,connected:await hasKey(uid)});
 }
 
 export async function POST(request){
   const uid=await currentUid(request);
-  if(!isOwner(uid))return Response.json({error:"Only the owner can connect Claude to Studio."},{status:403});
+  if(!uid)return Response.json({error:"Sign in to connect Claude."},{status:401});
   try{
     const key=await rotateKey(uid);
     return Response.json({key,url:`${new URL(request.url).origin}/api/mcp`});
@@ -26,7 +24,7 @@ export async function POST(request){
 
 export async function DELETE(request){
   const uid=await currentUid(request);
-  if(!isOwner(uid))return Response.json({error:"Only the owner can change this."},{status:403});
+  if(!uid)return Response.json({error:"Sign in to change this."},{status:401});
   await revokeKey(uid);
   return Response.json({connected:false});
 }
