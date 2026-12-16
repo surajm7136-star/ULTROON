@@ -416,7 +416,7 @@ function ScreensSection() {
             </figure>
           )}
         </div>
-        <div className="dl-phone" style={screen === "home" ? { aspectRatio: "985 / 1934" } : undefined} role="tabpanel" id="screen-panel" aria-labelledby={`tab-${screen}`} key={screen}>
+        <div className="dl-phone" style={screen === "home" ? { aspectRatio: "1080 / 1934" } : undefined} role="tabpanel" id="screen-panel" aria-labelledby={`tab-${screen}`} key={screen}>
           {screen === "home" ? (
             <img className="dl-real" src="/download/screenshot-home.jpg" alt="Ultron home screen: status tiles and the orb" loading="lazy" />
           ) : (
