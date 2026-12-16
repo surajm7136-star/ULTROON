@@ -1,16 +1,15 @@
 import {uidForKey} from "../../../lib/mcpTokens";
-import {isOwner} from "../../../lib/owner";
 import {studioSummary,studioVideos,studioRender} from "../../../lib/studioAgent";
 
 // Ultron Studio for Claude, over the Model Context Protocol (JSON-RPC over HTTP).
-// Claude connects with the owner's key as a bearer token. Only the owner's own Studio is reachable.
+// Claude connects with the user's key as a bearer token. Each key reaches only its own user's Studio.
 export const dynamic="force-dynamic";
 const PROTOCOL="2025-06-18";
 
 const TOOLS=[
-  {name:"studio_list",description:"List the owner's Ultron Studio characters and backgrounds, with their voices and emotes, and the five most recent videos.",inputSchema:{type:"object",properties:{},additionalProperties:false}},
-  {name:"studio_videos",description:"List the owner's recent Ultron Studio videos, with status and link.",inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:20}},additionalProperties:false}},
-  {name:"studio_render",description:"Render a Short in Ultron Studio with one to three characters on a background. It takes a few minutes and then appears in the video library. Use only when the owner asks. The story must be at least 10 characters.",inputSchema:{type:"object",required:["characters","background","story"],properties:{characters:{type:"array",items:{type:"string"},minItems:1,maxItems:3,description:"Character names, as the owner uses them."},background:{type:"string",description:"Background name."},story:{type:"string",minLength:10,maxLength:600},scale:{type:"number",minimum:0.3,maximum:3}},additionalProperties:false}},
+  {name:"studio_list",description:"List the user's Ultron Studio characters and backgrounds, with their voices and emotes, and the five most recent videos.",inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"studio_videos",description:"List the user's recent Ultron Studio videos, with status and link.",inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:20}},additionalProperties:false}},
+  {name:"studio_render",description:"Render a Short in Ultron Studio with one to three characters on a background. It takes a few minutes and then appears in the video library. Use only when the user asks. The story must be at least 10 characters.",inputSchema:{type:"object",required:["characters","background","story"],properties:{characters:{type:"array",items:{type:"string"},minItems:1,maxItems:3,description:"Character names, as the user uses them."},background:{type:"string",description:"Background name."},story:{type:"string",minLength:10,maxLength:600},scale:{type:"number",minimum:0.3,maximum:3}},additionalProperties:false}},
 ];
 
 const rpc=(id,result)=>({jsonrpc:"2.0",id,result});
@@ -21,7 +20,7 @@ export async function POST(request){
   const auth=request.headers.get("authorization")||"";
   const key=auth.startsWith("Bearer ")?auth.slice(7).trim():"";
   const uid=await uidForKey(key);
-  if(!uid||!isOwner(uid)){
+  if(!uid){
     return Response.json(rpcError(null,-32001,"Unauthorized. Connect with a valid Ultron key."),{status:401,headers:{"WWW-Authenticate":'Bearer realm="ultron-studio"'}});
   }
   let body;
