@@ -1,6 +1,6 @@
 "use client";
 // Studio panel that connects the signed-in user's Claude to their own Studio.
-// The Claude logo loads from /claude-logo.svg when that file exists; otherwise a "C" badge is shown.
+// The Claude logo loads from /claude-logo.jpg when that file exists; otherwise a "C" badge is shown.
 import {useEffect,useState} from "react";
 import {usePanelOpen,PanelToggle} from "./Panel";
 import {Icon} from "./Icon";
@@ -9,7 +9,7 @@ const css=`
 .cp{position:relative;overflow:hidden}
 .cp-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .cp-brand{flex:none;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--border-strong);clip-path:var(--chamfer);background:linear-gradient(135deg,rgba(245,158,11,.22),rgba(34,211,238,.10));overflow:hidden}
-.cp-brand img{width:28px;height:28px;object-fit:contain;display:block}
+.cp-brand img{width:34px;height:34px;object-fit:contain;display:block;image-rendering:pixelated}
 .cp-mono{font-family:var(--head);font-size:22px;font-weight:700;color:var(--amber);letter-spacing:.04em}
 .cp-titles{min-width:0;flex:1 1 160px}
 .cp-title{font-family:var(--head);font-size:18px;letter-spacing:.08em;text-transform:uppercase;color:var(--text)}
@@ -124,7 +124,7 @@ export default function ClaudePanel(){
       <div className="cp-head">
         <div className="cp-brand" aria-hidden="true">
           {logoOk
-            ? <img src="/claude-logo.svg" alt="" onError={()=>setLogoOk(false)}/>
+            ? <img src="/claude-logo.jpg" alt="" onError={()=>setLogoOk(false)}/>
             : <span className="cp-mono">C</span>}
         </div>
         <div className="cp-titles">
