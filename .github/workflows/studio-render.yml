@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg blender
-          pip install edge-tts requests
+          pip install edge-tts requests pillow numpy
       - name: Give Blender's Python numpy
         run: |
           sudo apt-get install -y python3-numpy || true

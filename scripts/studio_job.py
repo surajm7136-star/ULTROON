@@ -9,6 +9,8 @@ from pathlib import Path
 import edge_tts
 import requests
 
+from studio_post import postprocess
+
 HERE = Path(__file__).resolve().parent
 JOB = os.environ.get("JOB_ID", "").strip()
 FPS = 24
@@ -60,14 +62,17 @@ def gemini_script(story, seconds, count):
         f"There are {count} character(s), numbered from 0. Each line is at most 20 words, in that character's own voice, "
         "and the lines are in speaking order. "
         'Return only JSON: {"title": "under 70 characters", "narration": "a one-sentence summary", "style": "orbit" or "push", '
+        '"weather": "rain" or "clear", '
         '"lines": [{"character": 0, "text": "...", "start": seconds into the video}], '
         '"takes": [{"take_id": "Take_01", "setup": "short label", "score": 0 to 100, '
         '"shots": [{"seconds": number, "shot": "WS" or "OTS" or "MS" or "CU" or "ECU", '
-        '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}]}], '
+        '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static", "hit": true or false, "smear": true or false, "lightning": true or false}]}], '
         '"characters": [{"index": 0, "blink_sec": 2 to 6, "sway": 0.1 to 0.4, "hop": 0 to 0.2, "turn_deg": -30 to 30}]}. '
         "Give one entry in characters for each character, by index, with a distinct movement style for each. "
         f"The shots must add up to {seconds} seconds, each 1.5 to 4 seconds so the edit stays brisk, and open with a WS. "
-        "Keep it warm and simple."
+        "Mark at most two shots as hit (the clash beat), smear on fast slash or whip shots, and lightning on a storm beat. "
+        "Use rain only if the story is set in rain. "
+        "Keep it clear and vivid."
     )
     r = requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -101,6 +106,7 @@ def gemini_script(story, seconds, count):
         data["shots"] = clean_shots(data.get("shots"))
         data["take_selection"] = None
     data["profiles"] = clean_profiles(data.get("characters"))
+    data["weather"] = clean_weather(data.get("weather"))
     return data
 
 
@@ -151,36 +157,71 @@ def clip_seconds(path):
 
 
 def build_dialogue(lines, voices, work, seconds):
-    """Speak each line in its character's voice, then lay the lines out back to back.
+    """Speak each line in its character's voice and lay the lines out back to back.
 
-    Gemini's start times only set the order. Placing each clip right after the previous one, with its
-    real measured length, removes the silent gaps between lines. Returns None if no line fits."""
-    gap = 0.2
+    Gemini's start times only set the order. Each clip is placed right after the previous one using its
+    measured length, so there are no silent gaps. Characters are panned: the first left, the second right.
+    A change of speaker overlaps the lines slightly (a J-cut). Returns (audio path, speech intervals per
+    character), or (None, {}) if no line fits."""
+    gap, jcut = 0.2, 0.15
     cmd = ["ffmpeg", "-y"]
     filters, labels = [], []
-    t, k = 0.3, 0
+    speech = {}
+    t, k, prev = 0.3, 0, None
+    last_end = 0.0
     for i, line in enumerate(lines):
         path = os.path.join(work, f"line{i}.mp3")
-        asyncio.run(make_voice(line["text"], path, voices[line["character"]]))
+        who = line["character"]
+        asyncio.run(make_voice(line["text"], path, voices[who]))
         dur = clip_seconds(path)
+        if prev is not None and who != prev:
+            t = max(0.0, t - jcut)
         if t + dur > seconds:
             print("DIALOGUE DROPPED (out of time):", line["text"][:60])
             continue
         cmd += ["-i", path]
         ms = int(t * 1000)
-        filters.append(f"[{k}:a]adelay={ms}|{ms},apad=whole_dur={seconds}[a{k}]")
+        pan = {0: "c0=c0|c1=0*c0", 1: "c0=0*c0|c1=c0"}.get(who, "c0=c0|c1=c0")
+        filters.append(f"[{k}:a]aformat=channel_layouts=mono,pan=stereo|{pan},volume=-8dB,"
+                       f"adelay={ms}|{ms},apad=whole_dur={seconds}[a{k}]")
         labels.append(f"[a{k}]")
+        speech.setdefault(who, []).append([round(t, 2), round(t + dur, 2)])
+        last_end = max(last_end, t + dur)
+        prev = who
         t += dur + gap
         k += 1
     if not labels:
-        return None
+        return None, {}
     filters.append("".join(labels) + f"amix=inputs={k}:normalize=0:dropout_transition=0[aout]")
-    print(f"DIALOGUE: {k} lines, speech ends at {t - gap:.1f}s of {seconds}s")
+    print(f"DIALOGUE: {k} lines, speech ends at {last_end:.1f}s of {seconds}s")
     out = os.path.join(work, "dialogue.m4a")
     cmd += ["-filter_complex", ";".join(filters), "-map", "[aout]", "-t", f"{seconds:.2f}",
-            "-c:a", "aac", "-b:a", "128k", out]
+            "-ar", "44100", "-ac", "2", "-c:a", "aac", "-b:a", "128k", out]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return out, speech
+
+
+def build_soundtrack(dialogue, seconds, weather, work):
+    """Dialogue over a generated ambient bed. The bed ducks under speech (sidechain). Rain adds a noise bed."""
+    out = os.path.join(work, "mix.m4a")
+    bed = (f"aevalsrc=0.05*sin(2*PI*55*t)+0.035*sin(2*PI*82.5*t)"
+           f"+0.02*sin(2*PI*110*t)*(0.5+0.5*sin(2*PI*0.2*t)):s=44100:d={seconds}:c=stereo")
+    cmd = ["ffmpeg", "-y", "-i", dialogue, "-f", "lavfi", "-i", bed]
+    duck = "[bgm0][dk]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[bgm]"
+    head = "[0:a]aformat=channel_layouts=stereo:sample_rates=44100,asplit=2[dl][dk];[1:a]volume=0.4[bgm0];"
+    if weather == "rain":
+        cmd += ["-f", "lavfi", "-i", f"anoisesrc=color=pink:amplitude=0.6:d={seconds}:s=44100"]
+        fc = (head + duck + ";[2:a]aformat=channel_layouts=stereo,volume=0.05[amb];"
+              "[dl][bgm][amb]amix=inputs=3:normalize=0:duration=first[aout]")
+    else:
+        fc = head + duck + ";[dl][bgm]amix=inputs=2:normalize=0:duration=first[aout]"
+    cmd += ["-filter_complex", fc, "-map", "[aout]", "-c:a", "aac", "-b:a", "128k", out]
     subprocess.run(cmd, check=True, capture_output=True)
     return out
+
+
+def clean_weather(raw):
+    return "rain" if str(raw or "").strip().lower() == "rain" else "clear"
 
 
 def clean_profiles(raw):
@@ -222,7 +263,16 @@ def clean_shots(raw):
             "shot": s.get("shot") if s.get("shot") in SHOT_SIZES else "MS",
             "focus": focus,
             "move": s.get("move") if s.get("move") in SHOT_MOVES else "orbit",
+            "hit": s.get("hit") is True,
+            "smear": s.get("smear") is True,
+            "lightning": s.get("lightning") is True,
         })
+    hits = 0
+    for shot in out:
+        if shot["hit"]:
+            hits += 1
+            if hits > 2:
+                shot["hit"] = False
     return out
 
 
@@ -241,14 +291,15 @@ async def make_voice(text, path, voice):
     await edge_tts.Communicate(text, voice or VOICE, rate="+10%").save(path)
 
 
-STATUS_KEYS = ("SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RENDERING", "RENDER DONE")
+STATUS_KEYS = ("SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RAIN", "RENDERING", "RENDER DONE")
 
 
-def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file="", plain=False):
+def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file="", plain=False, weather="clear"):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", cast_file, background or "-", frames_dir,
            str(frames), str(FPS), style, str(scale), shots_file or "-"]
     env = dict(os.environ)
+    env["STUDIO_WEATHER"] = weather
     if plain:
         env["STUDIO_ANIME"] = "0"
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600, env=env)
@@ -331,17 +382,26 @@ def main():
         title = script["title"].strip()[:85]
         if "#Shorts" not in title:
             title = (title + " #Shorts")[:100]
-        print("Title:", title, "| style:", script["style"])
+        print("Title:", title, "| style:", script["style"], "| weather:", script["weather"])
         with tempfile.TemporaryDirectory() as work:
-            # Up to three characters. Each has its own emote and its own voice.
+            # Up to three characters. Each has its own voice, movement profile and emote.
             voices = [c.get("voice") or DEFAULT_VOICES[i] for i, c in enumerate(cast)]
+            # The dialogue comes first: its timing tells each character's mouth when to move.
+            dialogue, speech = None, {}
+            if script["lines"]:
+                dialogue, speech = build_dialogue(script["lines"], voices, work, seconds)
+            if not dialogue:
+                dialogue = os.path.join(work, "voice.mp3")
+                asyncio.run(make_voice(script["narration"], dialogue, voices[0]))
+            soundtrack = build_soundtrack(dialogue, seconds, script["weather"], work)
             cast_files = []
             for i, c in enumerate(cast):
                 ext = os.path.splitext(c["path"])[1].lower() or ".glb"
                 path = download("character", os.path.join(work, f"character{i}{ext}"), index=i)
                 profiles = script.get("profiles", [])
                 cast_files.append({"file": path, "emote": c.get("emote", ""),
-                                   "profile": profiles[i] if i < len(profiles) else {}})
+                                   "profile": profiles[i] if i < len(profiles) else {},
+                                   "speech": speech.get(i, [])})
             cast_json = os.path.join(work, "cast.json")
             with open(cast_json, "w", encoding="utf-8") as f:
                 json.dump(cast_files, f)
@@ -352,7 +412,8 @@ def main():
             shots_json = os.path.join(work, "shots.json")
             with open(shots_json, "w", encoding="utf-8") as f:
                 json.dump(script.get("shots", []), f)
-            run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json)
+            run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json,
+                        weather=script["weather"])
             bright = mean_brightness(frames_dir, frames)
             print("FRAME BRIGHTNESS:", round(bright, 1))
             if bright < 12:
@@ -360,13 +421,12 @@ def main():
                 print("FRAMES TOO DARK: re-rendering with the plain look")
                 for name in os.listdir(frames_dir):
                     os.remove(os.path.join(frames_dir, name))
-                run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json, plain=True)
-            audio = build_dialogue(script["lines"], voices, work, seconds) if script["lines"] else None
-            if not audio:
-                audio = os.path.join(work, "voice.mp3")
-                asyncio.run(make_voice(script["narration"], audio, voices[0]))
+                run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json,
+                            plain=True, weather=script["weather"])
+            post_dir = os.path.join(work, "post")
+            postprocess(frames_dir, post_dir, frames, script.get("shots") or [], FPS)
             final = os.path.join(work, "final.mp4")
-            join(frames_dir, audio, final, seconds)
+            join(post_dir, soundtrack, final, seconds)
             description = textwrap.shorten(script["narration"], width=900, placeholder="…") + "\n\nMade in Ultron Studio."
             video_id = upload(final, title, description)
     except SystemExit as e:
