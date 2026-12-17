@@ -187,6 +187,13 @@ for i, entry in enumerate(cast):
     #  - and, without an emote, a sway, a slow turn and a hop.
     turn_dir = 1 if i % 2 == 0 else -1
     enter_x = -1.2 if i % 2 == 0 else 1.2
+    # Each character's movement style (from the director's profile), with the defaults if none was given.
+    prof = entry.get("profile") or {}
+    blink_sec = float(prof.get("blink_sec", 4.0))
+    sway_amt = float(prof.get("sway", 0.25))
+    hop_amt = float(prof.get("hop", 0.10))
+    turn_amt = math.radians(float(prof.get("turn_deg", 25.0)))
+    print("PROFILE", i, ":", prof or "defaults")
     blink_keys, mouth_keys = [], []
     for o in objs:
         if o.type == "MESH" and o.data.shape_keys:
@@ -207,16 +214,16 @@ for i, entry in enumerate(cast):
         glide = enter_x * (1 - ease)
         hop = 0.0
         if not has_animation:
-            root.rotation_euler = (0, 0, math.sin(t * 2 * math.pi + i) * 0.25 + turn_dir * math.radians(25) * t)
+            root.rotation_euler = (0, 0, math.sin(t * 2 * math.pi + i) * sway_amt + turn_dir * turn_amt * t)
             root.keyframe_insert("rotation_euler", frame=f)
-            hop = abs(math.sin(t * 6 * math.pi)) * 0.10
+            hop = abs(math.sin(t * 6 * math.pi)) * hop_amt
         root.delta_location = (glide, 0, hop)
         root.keyframe_insert("delta_location", frame=f)
         breath = scale_val * 0.012 * math.sin(tsec / 3.5 * 2 * math.pi)
         root.delta_scale = (breath, breath, breath)
         root.keyframe_insert("delta_scale", frame=f)
         for kb in blink_keys:
-            kb.value = 1.0 if (tsec % 4.0) < 0.12 else 0.0
+            kb.value = 1.0 if (tsec % blink_sec) < 0.12 else 0.0
             kb.keyframe_insert("value", frame=f)
         for kb in mouth_keys:
             kb.value = max(0.0, math.sin(tsec * 2 * math.pi * 4.5 + i)) * 0.35
