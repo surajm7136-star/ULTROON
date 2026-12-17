@@ -35,6 +35,60 @@
         "#ff7a1a",
         "#4fe3ff"
       ]
+    },
+    {
+      "path": "builtin/character/sculpted_pink.glb",
+      "name": "Pinky",
+      "role": "Sculpted pink fighter",
+      "personality": "Bouncy and stubborn. Says little, and moves like it is always ready to fight.",
+      "look": "Smooth, glossy pink figure: big round head, rounded torso, tapered limbs with round hands and feet.",
+      "voice": "en-US-AndrewNeural",
+      "voice_notes": "Steady and upbeat, with short bursts.",
+      "emote": "guard",
+      "emotes": [
+        "idle",
+        "walk",
+        "run",
+        "cheer",
+        "dab",
+        "leap",
+        "sit",
+        "lie",
+        "punch",
+        "guard"
+      ],
+      "scale": 1.0,
+      "movement_notes": "Fight stance with fists up; jabs with the right fist.",
+      "palette": [
+        "#fa82d2"
+      ]
+    },
+    {
+      "path": "builtin/character/sculpted_blue.glb",
+      "name": "Bluey",
+      "role": "Sculpted blue rival",
+      "personality": "Cool and taunting. Lets the other one make the first move.",
+      "look": "The same sculpted figure in glossy blue, with the same proportions.",
+      "voice": "en-US-JennyNeural",
+      "voice_notes": "Calm and a little sharp.",
+      "emote": "idle",
+      "emotes": [
+        "idle",
+        "walk",
+        "run",
+        "cheer",
+        "dab",
+        "leap",
+        "sit",
+        "lie",
+        "punch",
+        "guard"
+      ],
+      "scale": 1.0,
+      "movement_notes": "Relaxed stance that tenses before each move.",
+      "palette": [
+        "#5ba8ff"
+      ]
     }
   ],
   "backgrounds": [
