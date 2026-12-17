@@ -7,7 +7,9 @@ import asyncio, json, os, subprocess, sys, tempfile, time, textwrap
 from pathlib import Path
 
 import edge_tts
+import numpy as np
 import requests
+from PIL import Image
 
 from studio_post import postprocess
 
@@ -343,6 +345,20 @@ def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, sho
         sys.exit("Blender could not render the scene. The log above shows where it stopped.")
 
 
+def pink_pixels(frames_dir, frames):
+    """Counts figure-coloured pixels in a few frames. Zero means the figures are not being drawn at all."""
+    counts = []
+    for q in (0.25, 0.5, 0.75):
+        path = os.path.join(frames_dir, f"frame_{max(1, int(frames * q)):04d}.png")
+        if not os.path.exists(path):
+            continue
+        arr = np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
+        r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+        mask = (r > 180) & (b > 140) & (r - g > 60) & (b - g > 40)
+        counts.append(int(mask.sum()))
+    return counts
+
+
 def mean_brightness(frames_dir, frames):
     """Average brightness (0-255) of a few sampled frames, so a black or empty render is caught."""
     samples = []
@@ -446,6 +462,7 @@ def main():
             run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json,
                         weather=script["weather"])
             bright = mean_brightness(frames_dir, frames)
+            print("FIGURE PIXELS (pink, sampled frames):", pink_pixels(frames_dir, frames))
             print("FRAME BRIGHTNESS:", round(bright, 1))
             if bright < 12:
                 # Nearly black frames mean the stylised look failed; render again with the plain look.
