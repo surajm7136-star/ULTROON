@@ -153,6 +153,12 @@ for i, entry in enumerate(cast):
     x = (i - (n - 1) / 2) * SPACING
     root.location = Vector((x - (lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z))
     bpy.context.view_layer.update()
+    # Diagnostics: where each character really is, so a render that shows no characters can be explained.
+    print("PLACED", i, "bounds lo", tuple(round(v, 2) for v in lo), "hi", tuple(round(v, 2) for v in hi),
+          "root", tuple(round(v, 2) for v in root.location), "scale", round(s, 3))
+    for o in objs:
+        print("  OBJ", o.name, o.type, "parent", o.parent.name if o.parent else None,
+              "hidden", o.hide_render, "loc", tuple(round(v, 2) for v in o.matrix_world.translation))
 
     armature = next((o for o in objs if o.type == "ARMATURE"), None)
     has_animation = any(o.type == "ARMATURE" and o.animation_data and o.animation_data.action for o in objs)
