@@ -292,8 +292,18 @@ def download(which, dest, index=0):
 
 
 async def make_voice(text, path, voice):
-    # A slightly quicker speaking rate keeps the dialogue moving.
-    await edge_tts.Communicate(text, voice or VOICE, rate="+10%").save(path)
+    # A slightly quicker speaking rate keeps the dialogue moving. The voice service sometimes drops a
+    # connection before sending audio, so a failed line is tried again after a short wait.
+    last = None
+    for attempt in range(4):
+        try:
+            await edge_tts.Communicate(text, voice or VOICE, rate="+10%").save(path)
+            return
+        except Exception as e:
+            last = e
+            print(f"Voice service failed ({type(e).__name__}); trying again (attempt {attempt + 2} of 4)")
+            await asyncio.sleep(5 * (attempt + 1))
+    raise last
 
 
 STATUS_KEYS = ("SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RAIN", "RENDERING", "RENDER DONE")
