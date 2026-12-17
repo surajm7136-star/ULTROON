@@ -19,6 +19,11 @@ cast_path, background, out_dir = argv[0], argv[1], argv[2]
 frames, fps, style = int(argv[3]), int(argv[4]), argv[5]
 # Optional 7th argument: the user's size multiplier (1.0 = 1.8 m person).
 user_scale = float(argv[6]) if len(argv) > 6 else 1.0
+# Optional 8th argument: a JSON file with the director's shot list ("-" when there is none).
+shots = []
+if len(argv) > 7 and argv[7] != "-" and os.path.exists(argv[7]):
+    with open(argv[7], encoding="utf-8") as f:
+        shots = json.load(f) or []
 W, H = 540, 960
 random.seed(7)
 
@@ -195,6 +200,43 @@ target = bpy.data.objects.new("Target", None)
 scene.collection.objects.link(target)
 target.location = (0, 0, 0.95)
 
+SHOT_RADIUS = {"WS": 6.0, "OTS": 3.6, "MS": 4.2, "CU": 2.8, "ECU": 1.9}
+
+
+def shot_plan():
+    """One (radius, angle, focus x, height) per frame, read from the director's shot list."""
+    starts, acc = [], 0.0
+    for s in shots:
+        starts.append(acc)
+        acc += float(s["seconds"])
+    rows = []
+    for f in range(1, frames + 1):
+        tsec = (f - 1) / fps
+        idx = max(k for k, st in enumerate(starts) if tsec >= st)
+        s = shots[idx]
+        local = min(max((tsec - starts[idx]) / max(float(s["seconds"]), 0.1), 0.0), 1.0)
+        r = SHOT_RADIUS.get(s["shot"], 4.2) * zoom
+        angle, move = 0.0, s["move"]
+        if move == "orbit":
+            angle = math.radians(-30 + 60 * local)
+        elif move == "push":
+            r *= 1 - 0.2 * local
+        elif move == "dolly":
+            r *= 1 + 0.15 * (1 - local)
+        elif move == "handheld":
+            angle = math.radians(3 * math.sin(local * 12))
+        fx = (s["focus"] - (n - 1) / 2) * SPACING
+        height = 1.3 + 0.1 * math.sin(local * math.pi)
+        rows.append((r, angle, fx, height))
+    return rows
+
+
+if shots:
+    plan = shot_plan()
+    print("SHOTS:", len(shots))
+else:
+    plan = None
+
 cam_data = bpy.data.cameras.new("Camera")
 cam_data.lens = 50
 cam_data.sensor_fit = "VERTICAL"
@@ -209,16 +251,22 @@ track.up_axis = "UP_Y"
 
 for f in range(1, frames + 1):
     t = (f - 1) / max(frames - 1, 1)
-    if style == "push":
-        radius = (6.0 + (3.6 - 6.0) * t) * zoom
-        angle = math.radians(8 * math.sin(t * math.pi))
-    else:  # orbit
-        radius = 4.6 * zoom
-        angle = math.radians(-32 + 64 * t)
-    # A gentle rise and fall of the camera plus a slight handheld drift keeps the shot alive.
-    height = 1.3 + 0.15 * math.sin(t * 2 * math.pi) + 0.03 * math.sin(t * 17 * math.pi)
-    cam.location = (radius * math.sin(angle), -radius * math.cos(angle), height)
+    if plan:
+        radius, angle, fx, height = plan[f - 1]
+    else:
+        fx = 0.0
+        if style == "push":
+            radius = (6.0 + (3.6 - 6.0) * t) * zoom
+            angle = math.radians(8 * math.sin(t * math.pi))
+        else:  # orbit
+            radius = 4.6 * zoom
+            angle = math.radians(-32 + 64 * t)
+        # A gentle rise and fall of the camera plus a slight handheld drift keeps the shot alive.
+        height = 1.3 + 0.15 * math.sin(t * 2 * math.pi) + 0.03 * math.sin(t * 17 * math.pi)
+    cam.location = (fx + radius * math.sin(angle), -radius * math.cos(angle), height)
     cam.keyframe_insert("location", frame=f)
+    target.location = (fx, 0, 0.95)
+    target.keyframe_insert("location", frame=f)
 
 # ---- effects: sparkles around the character, a soft glow on bright areas
 spark = None

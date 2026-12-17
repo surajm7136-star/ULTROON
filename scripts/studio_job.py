@@ -47,7 +47,12 @@ def gemini_script(story):
     model = need("GEMINI_MODEL").removeprefix("models/").strip()
     prompt = (
         f"Write a {SECONDS}-second narration (about {SECONDS * 2} words) for a vertical YouTube Short based on this story idea: {story}. "
-        'Return only JSON: {"title": "under 70 characters", "narration": "...", "style": "orbit" or "push"}. '
+        "Act as a film director: plan shots that always move, never leave the camera static without reason, "
+        "and cut between sizes to follow the emotion. "
+        'Return only JSON: {"title": "under 70 characters", "narration": "...", "style": "orbit" or "push", '
+        '"shots": [{"seconds": number, "shot": "WS" or "OTS" or "MS" or "CU" or "ECU", '
+        '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}]}. '
+        f"The shots must add up to {SECONDS} seconds, each 2 to 6 seconds, and open with a WS. "
         "Keep it warm and simple."
     )
     r = requests.post(
@@ -64,7 +69,32 @@ def gemini_script(story):
         sys.exit("Gemini returned no narration")
     if data.get("style") not in ("orbit", "push"):
         data["style"] = "orbit"
+    data["shots"] = clean_shots(data.get("shots"))
     return data
+
+
+SHOT_SIZES = ("WS", "OTS", "MS", "CU", "ECU")
+SHOT_MOVES = ("orbit", "push", "dolly", "handheld", "static")
+
+
+def clean_shots(raw):
+    """Keep only well-formed shots. An empty list means the scene falls back to the simple camera style."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for s in raw[:12]:
+        try:
+            seconds = min(6.0, max(1.0, float(s.get("seconds", 3))))
+            focus = min(2, max(0, int(s.get("focus", 0))))
+        except (TypeError, ValueError, AttributeError):
+            return []
+        out.append({
+            "seconds": seconds,
+            "shot": s.get("shot") if s.get("shot") in SHOT_SIZES else "MS",
+            "focus": focus,
+            "move": s.get("move") if s.get("move") in SHOT_MOVES else "orbit",
+        })
+    return out
 
 
 def download(which, dest, index=0):
@@ -81,10 +111,10 @@ async def make_voice(text, path, voice):
     await edge_tts.Communicate(text, voice or VOICE).save(path)
 
 
-def run_blender(cast_file, background, frames_dir, style, scale=1.0):
+def run_blender(cast_file, background, frames_dir, style, scale=1.0, shots_file=""):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", cast_file, background or "-", frames_dir,
-           str(FRAMES), str(FPS), style, str(scale)]
+           str(FRAMES), str(FPS), style, str(scale), shots_file or "-"]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600)
     tail = "\n".join(res.stdout.splitlines()[-25:])
     print(tail)
@@ -159,7 +189,10 @@ def main():
             frames_dir = os.path.join(work, "frames")
             os.makedirs(frames_dir)
             scale = min(3.0, max(0.3, float(job.get("scale") or 1.0)))
-            run_blender(cast_json, background, frames_dir, script["style"], scale)
+            shots_json = os.path.join(work, "shots.json")
+            with open(shots_json, "w", encoding="utf-8") as f:
+                json.dump(script.get("shots", []), f)
+            run_blender(cast_json, background, frames_dir, script["style"], scale, shots_json)
             voice = os.path.join(work, "voice.mp3")
             asyncio.run(make_voice(script["narration"], voice, cast[0].get("voice", "")))
             final = os.path.join(work, "final.mp4")
