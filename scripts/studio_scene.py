@@ -189,6 +189,21 @@ for i, entry in enumerate(cast):
                 except Exception as e:
                     print("OUTLINE FAILED", i, e)
 
+    # Plain figures (a fallback when the figures do not show): bright emissive pink, no toon shading.
+    if os.environ.get("STUDIO_PLAIN_FIGURES") == "1":
+        for o in [x for x in objs if x.type == "MESH"]:
+            for slot in o.material_slots:
+                if slot.material:
+                    slot.material.use_nodes = True
+                    nt = slot.material.node_tree
+                    nt.nodes.clear()
+                    out = nt.nodes.new("ShaderNodeOutputMaterial")
+                    em = nt.nodes.new("ShaderNodeEmission")
+                    em.inputs["Color"].default_value = (1.0, 0.45, 0.78, 1)
+                    em.inputs["Strength"].default_value = 1.2
+                    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+        print("PLAIN FIGURES", i)
+
     # Life for every character, rigged or not:
     #  - a glide in from the side over the first second,
     #  - a breathing pulse in scale,
