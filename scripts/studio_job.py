@@ -18,7 +18,7 @@ MAX_SECONDS = 45
 VOICE = "en-US-AndrewNeural"
 # Each character speaks in their own voice unless their character has one set.
 DEFAULT_VOICES = ["en-US-ChristopherNeural", "en-US-EricNeural", "en-US-AvaNeural"]
-MAX_LINES = 12
+MAX_LINES = 16
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 
 
@@ -55,9 +55,10 @@ def gemini_script(story, seconds, count):
         "Vary shot size, angle, lens, camera move and focus across the takes, and never repeat the same setup. "
         "Score each take out of 100 on emotional impact, readability, composition, continuity and anime feasibility (20 each). "
         "Plans always move; never leave the camera static without reason. "
-        "Write the spoken part as dialogue between the characters, with no narrator. "
+        "Write the spoken part as quick dialogue between the characters, with no narrator. "
+        "The lines play back to back with no pauses, so keep each line under 12 words and give 8 to 14 lines. "
         f"There are {count} character(s), numbered from 0. Each line is at most 20 words, in that character's own voice, "
-        "and the lines must not overlap. "
+        "and the lines are in speaking order. "
         'Return only JSON: {"title": "under 70 characters", "narration": "a one-sentence summary", "style": "orbit" or "push", '
         '"lines": [{"character": 0, "text": "...", "start": seconds into the video}], '
         '"takes": [{"take_id": "Take_01", "setup": "short label", "score": 0 to 100, '
@@ -65,7 +66,7 @@ def gemini_script(story, seconds, count):
         '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}]}], '
         '"characters": [{"index": 0, "blink_sec": 2 to 6, "sway": 0.1 to 0.4, "hop": 0 to 0.2, "turn_deg": -30 to 30}]}. '
         "Give one entry in characters for each character, by index, with a distinct movement style for each. "
-        f"The shots must add up to {seconds} seconds, each 2 to 6 seconds, and open with a WS. "
+        f"The shots must add up to {seconds} seconds, each 1.5 to 4 seconds so the edit stays brisk, and open with a WS. "
         "Keep it warm and simple."
     )
     r = requests.post(
@@ -143,18 +144,38 @@ def clean_lines(raw, count, seconds):
     return sorted(out, key=lambda line: line["start"])
 
 
+def clip_seconds(path):
+    res = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                         capture_output=True, text=True, check=True)
+    return float(res.stdout.strip() or 0)
+
+
 def build_dialogue(lines, voices, work, seconds):
-    """Speak each line in its character's voice and place it at its start time on one audio track."""
+    """Speak each line in its character's voice, then lay the lines out back to back.
+
+    Gemini's start times only set the order. Placing each clip right after the previous one, with its
+    real measured length, removes the silent gaps between lines. Returns None if no line fits."""
+    gap = 0.2
     cmd = ["ffmpeg", "-y"]
     filters, labels = [], []
+    t, k = 0.3, 0
     for i, line in enumerate(lines):
         path = os.path.join(work, f"line{i}.mp3")
         asyncio.run(make_voice(line["text"], path, voices[line["character"]]))
+        dur = clip_seconds(path)
+        if t + dur > seconds:
+            print("DIALOGUE DROPPED (out of time):", line["text"][:60])
+            continue
         cmd += ["-i", path]
-        ms = int(line["start"] * 1000)
-        filters.append(f"[{i}:a]adelay={ms}|{ms},apad=whole_dur={seconds}[a{i}]")
-        labels.append(f"[a{i}]")
-    filters.append("".join(labels) + f"amix=inputs={len(lines)}:normalize=0:dropout_transition=0[aout]")
+        ms = int(t * 1000)
+        filters.append(f"[{k}:a]adelay={ms}|{ms},apad=whole_dur={seconds}[a{k}]")
+        labels.append(f"[a{k}]")
+        t += dur + gap
+        k += 1
+    if not labels:
+        return None
+    filters.append("".join(labels) + f"amix=inputs={k}:normalize=0:dropout_transition=0[aout]")
+    print(f"DIALOGUE: {k} lines, speech ends at {t - gap:.1f}s of {seconds}s")
     out = os.path.join(work, "dialogue.m4a")
     cmd += ["-filter_complex", ";".join(filters), "-map", "[aout]", "-t", f"{seconds:.2f}",
             "-c:a", "aac", "-b:a", "128k", out]
@@ -190,9 +211,9 @@ def clean_shots(raw):
     if not isinstance(raw, list):
         return []
     out = []
-    for s in raw[:12]:
+    for s in raw[:14]:
         try:
-            seconds = min(6.0, max(1.0, float(s.get("seconds", 3))))
+            seconds = min(4.0, max(1.0, float(s.get("seconds", 2.5))))
             focus = min(2, max(0, int(s.get("focus", 0))))
         except (TypeError, ValueError, AttributeError):
             return []
@@ -216,19 +237,40 @@ def download(which, dest, index=0):
 
 
 async def make_voice(text, path, voice):
-    await edge_tts.Communicate(text, voice or VOICE).save(path)
+    # A slightly quicker speaking rate keeps the dialogue moving.
+    await edge_tts.Communicate(text, voice or VOICE, rate="+10%").save(path)
 
 
-def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file=""):
+STATUS_KEYS = ("SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RENDERING", "RENDER DONE")
+
+
+def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file="", plain=False):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", cast_file, background or "-", frames_dir,
            str(frames), str(FPS), style, str(scale), shots_file or "-"]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600)
-    tail = "\n".join(res.stdout.splitlines()[-25:])
-    print(tail)
+    env = dict(os.environ)
+    if plain:
+        env["STUDIO_ANIME"] = "0"
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600, env=env)
+    # Print every status line the scene reports (the log tail alone hides the early cast lines).
+    for line in res.stdout.splitlines():
+        if any(key in line for key in STATUS_KEYS) or "FAILED" in line:
+            print(line)
     if res.returncode != 0 or "RENDER DONE" not in res.stdout:
         print(res.stderr[-2000:])
         sys.exit("Blender could not render the scene. The log above shows where it stopped.")
+
+
+def mean_brightness(frames_dir, frames):
+    """Average brightness (0-255) of a few sampled frames, so a black or empty render is caught."""
+    samples = []
+    for q in (0.25, 0.5, 0.75):
+        path = os.path.join(frames_dir, f"frame_{max(1, int(frames * q)):04d}.png")
+        res = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", "scale=1:1:flags=area,format=gray",
+                              "-f", "rawvideo", "-"], capture_output=True)
+        if res.stdout:
+            samples.append(res.stdout[0])
+    return sum(samples) / len(samples) if samples else 0.0
 
 
 def join(frames_dir, voice, out, seconds):
@@ -311,9 +353,16 @@ def main():
             with open(shots_json, "w", encoding="utf-8") as f:
                 json.dump(script.get("shots", []), f)
             run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json)
-            if script["lines"]:
-                audio = build_dialogue(script["lines"], voices, work, seconds)
-            else:
+            bright = mean_brightness(frames_dir, frames)
+            print("FRAME BRIGHTNESS:", round(bright, 1))
+            if bright < 12:
+                # Nearly black frames mean the stylised look failed; render again with the plain look.
+                print("FRAMES TOO DARK: re-rendering with the plain look")
+                for name in os.listdir(frames_dir):
+                    os.remove(os.path.join(frames_dir, name))
+                run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json, plain=True)
+            audio = build_dialogue(script["lines"], voices, work, seconds) if script["lines"] else None
+            if not audio:
                 audio = os.path.join(work, "voice.mp3")
                 asyncio.run(make_voice(script["narration"], audio, voices[0]))
             final = os.path.join(work, "final.mp4")

@@ -189,7 +189,7 @@ for i, entry in enumerate(cast):
     #  - blinks and mouth movement through any blink or jaw shape keys the model has,
     #  - and, without an emote, a sway, a slow turn and a hop.
     turn_dir = 1 if i % 2 == 0 else -1
-    enter_x = -1.2 if i % 2 == 0 else 1.2
+    enter_x = -0.8 if i % 2 == 0 else 0.8
     # Each character's movement style (from the director's profile), with the defaults if none was given.
     prof = entry.get("profile") or {}
     blink_sec = float(prof.get("blink_sec", 4.0))
@@ -326,7 +326,9 @@ def shot_plan():
             r *= 1 + 0.15 * (1 - local)
         elif move == "handheld":
             angle = math.radians(3 * math.sin(local * 12))
-        fx = (s["focus"] - (n - 1) / 2) * SPACING
+        # Clamp the focus to a real character: an index past the cast would aim the camera at empty floor.
+        focus = min(max(int(s["focus"]), 0), max(n - 1, 0))
+        fx = (focus - (n - 1) / 2) * SPACING
         height = 1.3 + 0.1 * math.sin(local * math.pi)
         rows.append((r, angle, fx, height))
     return rows
