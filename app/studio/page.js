@@ -116,6 +116,7 @@ export default function StudioPage(){
   const [clips,setClips]=useState({});        // path -> emote (animation clip) names
   const [background,setBackground]=useState("");
   const [story,setStory]=useState("");
+  const [writing,setWriting]=useState(false);
   const [talk,setTalk]=useState("");
   const [status,setStatus]=useState("");
   const [msg,setMsg]=useState({text:"",ok:true});
@@ -293,6 +294,21 @@ export default function StudioPage(){
     setTalk("");
   }
 
+  // Lets Claude write the story text from the idea already in the box. The user can still edit it.
+  async function askClaude(){
+    setMsg({text:"",ok:true});
+    setWriting(true);
+    try{
+      const r=await fetch("/api/studio/claude-story",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({idea:story,characters:cast.map(p=>labelOf(fileBy(p))),background:background?labelOf(fileBy(background)):""})});
+      const j=await r.json();
+      if(!r.ok)throw new Error(j.error||"Claude could not write the story.");
+      setStory(j.story);
+      setMsg({text:"Claude wrote the story. Edit it if you like, then render.",ok:true});
+    }catch(e){setMsg({text:e.message,ok:false})}
+    finally{setWriting(false)}
+  }
+
   async function makeShort(){
     setMsg({text:"",ok:true});
     if(!cast.length||!background)return setMsg({text:"Put at least one character on stage and choose a background first.",ok:false});
@@ -458,7 +474,8 @@ export default function StudioPage(){
             </div>
             <textarea className="field" maxLength={600} value={story} onChange={e=>setStory(e.target.value)}
               placeholder="For example: a small robot walks through a forest and finds a glowing flower."/>
-            <div style={{marginTop:12}}>
+            <div style={{marginTop:12,display:"flex",gap:8,flexWrap:"wrap"}}>
+              <button className="minibtn" onClick={askClaude} disabled={writing||busy} title="Claude writes the story from your idea">{writing?"Claude is writing…":"Claude writes the story"}</button>
               <button className="btn" onClick={makeShort} disabled={busy}>{busy?"Starting…":"Render the Short"}</button>
             </div>
           </section>
