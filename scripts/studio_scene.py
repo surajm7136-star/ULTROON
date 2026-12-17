@@ -221,8 +221,11 @@ def light(name, kind, location, energy, color=(1, 1, 1)):
 
 key = light("Key", "AREA", (2.5, -3.5, 3.0), 900)
 key.data.size = 3
-rim = light("Rim", "AREA", (-2.5, 3.0, 2.5), 600, (0.5, 0.8, 1.0))
+rim = light("Rim", "AREA", (-2.5, 3.0, 2.5), 1400, (0.5, 0.85, 1.0))
 rim.data.size = 2
+# A second, back-right rim light separates the characters' silhouettes from the background.
+rim_back = light("RimBack", "AREA", (2.8, 3.2, 2.2), 900, (0.45, 0.9, 1.0))
+rim_back.data.size = 1.5
 
 # ---- camera: a target at chest height, with the camera tracking it
 target = bpy.data.objects.new("Target", None)
