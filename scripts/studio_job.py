@@ -327,7 +327,7 @@ async def make_voice(text, path, voice):
 STATUS_KEYS = ("PLACED", "OBJ", "SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RAIN", "RENDERING", "RENDER DONE")
 
 
-def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file="", plain=False, weather="clear"):
+def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file="", plain=False, weather="clear", plain_figures=False):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", cast_file, background or "-", frames_dir,
            str(frames), str(FPS), style, str(scale), shots_file or "-"]
@@ -335,6 +335,8 @@ def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, sho
     env["STUDIO_WEATHER"] = weather
     if plain:
         env["STUDIO_ANIME"] = "0"
+    if plain_figures:
+        env["STUDIO_PLAIN_FIGURES"] = "1"
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600, env=env)
     # Print every status line the scene reports (the log tail alone hides the early cast lines).
     for line in res.stdout.splitlines():
@@ -462,7 +464,16 @@ def main():
             run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json,
                         weather=script["weather"])
             bright = mean_brightness(frames_dir, frames)
-            print("FIGURE PIXELS (pink, sampled frames):", pink_pixels(frames_dir, frames))
+            figs = pink_pixels(frames_dir, frames)
+            print("FIGURE PIXELS (pink, sampled frames):", figs)
+            if sum(figs) < 2000:
+                # The figures are barely in the picture: draw them plain and bright, and render again.
+                print("FIGURES FAINT: re-rendering with plain bright figures")
+                for name in os.listdir(frames_dir):
+                    os.remove(os.path.join(frames_dir, name))
+                run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json,
+                            weather=script["weather"], plain_figures=True)
+                print("FIGURE PIXELS after plain figures:", pink_pixels(frames_dir, frames))
             print("FRAME BRIGHTNESS:", round(bright, 1))
             if bright < 12:
                 # Nearly black frames mean the stylised look failed; render again with the plain look.
