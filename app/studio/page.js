@@ -5,6 +5,7 @@ import {PanelGroup,usePanelOpen,PanelToggle} from "../../components/Panel";
 import {Icon} from "../../components/Icon";
 import ClaudePanel from "../../components/ClaudePanel";
 import ClaudeDashboard from "../../components/ClaudeDashboard";
+import DailyVideoPanel from "../../components/DailyVideoPanel";
 import {upload} from "@vercel/blob/client";
 import {readJson,friendlyError} from "../../lib/client";
 import {renderCharacterThumb} from "../../lib/thumbs";
@@ -455,6 +456,7 @@ export default function StudioPage(){
           </div>
         </section>
 
+        <DailyVideoPanel />
         <ClaudePanel />
         <ClaudeDashboard />
 

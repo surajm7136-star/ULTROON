@@ -1,4 +1,4 @@
-"""Daily video: a narrated ~30 second clip on the topic in video/topic.txt, uploaded to YouTube in one attempt.
+"""Daily video: a narrated ~16 second vertical clip (YouTube Short) on the topic in video/topic.txt, uploaded to YouTube in one attempt.
 
 Pipeline (runs once, from GitHub Actions):
   1. Gemini writes a short narration and four scene prompts for the topic.
@@ -78,8 +78,8 @@ def make_clips(scenes, workdir):
             negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted, text, watermark",
             input_image_filepath=None,
             input_video_filepath=None,
-            height_ui=512,
-            width_ui=704,
+            height_ui=896,  # vertical 9:16 for YouTube Shorts (multiples of 32)
+            width_ui=512,
             mode="text-to-video",
             duration_ui=CLIP_SECONDS,
             ui_frames_to_use=9,
@@ -105,7 +105,7 @@ def join(clips, voice, seconds, out):
     joined = Path(out).with_name("joined.mp4")
     subprocess.run(
         ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(listfile),
-         "-vf", "scale=704:512,fps=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(joined)],
+         "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(joined)],
         check=True, capture_output=True,
     )
     subprocess.run(
@@ -176,7 +176,9 @@ def main():
             clips = make_clips(script["scenes"], work)
             final = str(Path(work) / "final.mp4")
             join(clips, voice, seconds, final)
-            video_id = upload(final, title, script["narration"])
+            if "#Shorts" not in title:
+                title = (title + " #Shorts")[:100]
+            video_id = upload(final, title, script["narration"] + "\n\n#Shorts")
     except SystemExit as e:
         report("failed", title, error=str(e.code)[:400])
         raise
