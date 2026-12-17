@@ -14,8 +14,11 @@ JOB = os.environ.get("JOB_ID", "").strip()
 FPS = 24
 DEFAULT_SECONDS = 12
 MIN_SECONDS = 6
-MAX_SECONDS = 30
+MAX_SECONDS = 45
 VOICE = "en-US-AndrewNeural"
+# Each character speaks in their own voice unless their character has one set.
+DEFAULT_VOICES = ["en-US-ChristopherNeural", "en-US-EricNeural", "en-US-AvaNeural"]
+MAX_LINES = 12
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 
 
@@ -43,14 +46,18 @@ def report(status, title="", video_url="", error=""):
         print("Could not report to Ultron:", e)
 
 
-def gemini_script(story, seconds):
+def gemini_script(story, seconds, count):
     key = need("GEMINI_API_KEY")
     model = need("GEMINI_MODEL").removeprefix("models/").strip()
     prompt = (
-        f"Write a {seconds}-second narration (about {seconds * 2} words) for a vertical YouTube Short based on this story idea: {story}. "
+        f"Write a {seconds}-second vertical YouTube Short based on this story idea: {story}. "
         "Act as a film director: plan shots that always move, never leave the camera static without reason, "
         "and cut between sizes to follow the emotion. "
-        'Return only JSON: {"title": "under 70 characters", "narration": "...", "style": "orbit" or "push", '
+        "Write the spoken part as dialogue between the characters, with no narrator. "
+        f"There are {count} character(s), numbered from 0. Each line is at most 20 words, in that character's own voice, "
+        "and the lines must not overlap. "
+        'Return only JSON: {"title": "under 70 characters", "narration": "a one-sentence summary", "style": "orbit" or "push", '
+        '"lines": [{"character": 0, "text": "...", "start": seconds into the video}], '
         '"shots": [{"seconds": number, "shot": "WS" or "OTS" or "MS" or "CU" or "ECU", '
         '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}], '
         '"characters": [{"index": 0, "blink_sec": 2 to 6, "sway": 0.1 to 0.4, "hop": 0 to 0.2, "turn_deg": -30 to 30}]}. '
@@ -68,13 +75,55 @@ def gemini_script(story, seconds):
         sys.exit(f"Gemini refused the request ({r.status_code}): {r.text[:300]}")
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     data = json.loads(text.replace("```json", "").replace("```", "").strip())
+    data["lines"] = clean_lines(data.get("lines"), count, seconds)
+    if not data.get("narration") and not data["lines"]:
+        sys.exit("Gemini returned no dialogue or narration")
     if not data.get("narration"):
-        sys.exit("Gemini returned no narration")
+        data["narration"] = " ".join(line["text"] for line in data["lines"])
     if data.get("style") not in ("orbit", "push"):
         data["style"] = "orbit"
     data["shots"] = clean_shots(data.get("shots"))
     data["profiles"] = clean_profiles(data.get("characters"))
     return data
+
+
+def clean_lines(raw, count, seconds):
+    """Keep only lines that name a real character and have text. Lines are sorted by start time."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for s in raw[:MAX_LINES]:
+        if not isinstance(s, dict):
+            continue
+        try:
+            who = int(s.get("character", -1))
+            start = float(s.get("start", 0))
+        except (TypeError, ValueError):
+            continue
+        text = str(s.get("text", "")).strip()[:160]
+        if not text or not (0 <= who < count):
+            continue
+        out.append({"character": who, "text": text, "start": min(max(start, 0.0), max(seconds - 1.0, 0.0))})
+    return sorted(out, key=lambda line: line["start"])
+
+
+def build_dialogue(lines, voices, work, seconds):
+    """Speak each line in its character's voice and place it at its start time on one audio track."""
+    cmd = ["ffmpeg", "-y"]
+    filters, labels = [], []
+    for i, line in enumerate(lines):
+        path = os.path.join(work, f"line{i}.mp3")
+        asyncio.run(make_voice(line["text"], path, voices[line["character"]]))
+        cmd += ["-i", path]
+        ms = int(line["start"] * 1000)
+        filters.append(f"[{i}:a]adelay={ms}|{ms},apad=whole_dur={seconds}[a{i}]")
+        labels.append(f"[a{i}]")
+    filters.append("".join(labels) + f"amix=inputs={len(lines)}:normalize=0:dropout_transition=0[aout]")
+    out = os.path.join(work, "dialogue.m4a")
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[aout]", "-t", f"{seconds:.2f}",
+            "-c:a", "aac", "-b:a", "128k", out]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return out
 
 
 def clean_profiles(raw):
@@ -199,14 +248,15 @@ def main():
         except (TypeError, ValueError):
             seconds = DEFAULT_SECONDS
         frames = FPS * seconds
-        script = gemini_script(job["story"], seconds)
+        cast = (job.get("cast") or [{"path": job["character"]}])[:3]
+        script = gemini_script(job["story"], seconds, len(cast))
         title = script["title"].strip()[:85]
         if "#Shorts" not in title:
             title = (title + " #Shorts")[:100]
         print("Title:", title, "| style:", script["style"])
         with tempfile.TemporaryDirectory() as work:
-            # Up to three characters. Each has its own emote; the first character's voice narrates.
-            cast = (job.get("cast") or [{"path": job["character"]}])[:3]
+            # Up to three characters. Each has its own emote and its own voice.
+            voices = [c.get("voice") or DEFAULT_VOICES[i] for i, c in enumerate(cast)]
             cast_files = []
             for i, c in enumerate(cast):
                 ext = os.path.splitext(c["path"])[1].lower() or ".glb"
@@ -225,10 +275,13 @@ def main():
             with open(shots_json, "w", encoding="utf-8") as f:
                 json.dump(script.get("shots", []), f)
             run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json)
-            voice = os.path.join(work, "voice.mp3")
-            asyncio.run(make_voice(script["narration"], voice, cast[0].get("voice", "")))
+            if script["lines"]:
+                audio = build_dialogue(script["lines"], voices, work, seconds)
+            else:
+                audio = os.path.join(work, "voice.mp3")
+                asyncio.run(make_voice(script["narration"], audio, voices[0]))
             final = os.path.join(work, "final.mp4")
-            join(frames_dir, voice, final, seconds)
+            join(frames_dir, audio, final, seconds)
             description = textwrap.shorten(script["narration"], width=900, placeholder="…") + "\n\nMade in Ultron Studio."
             video_id = upload(final, title, description)
     except SystemExit as e:
