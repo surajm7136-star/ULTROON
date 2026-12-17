@@ -12,8 +12,9 @@ import requests
 HERE = Path(__file__).resolve().parent
 JOB = os.environ.get("JOB_ID", "").strip()
 FPS = 24
-SECONDS = 12
-FRAMES = FPS * SECONDS
+DEFAULT_SECONDS = 12
+MIN_SECONDS = 6
+MAX_SECONDS = 30
 VOICE = "en-US-AndrewNeural"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 
@@ -42,17 +43,17 @@ def report(status, title="", video_url="", error=""):
         print("Could not report to Ultron:", e)
 
 
-def gemini_script(story):
+def gemini_script(story, seconds):
     key = need("GEMINI_API_KEY")
     model = need("GEMINI_MODEL").removeprefix("models/").strip()
     prompt = (
-        f"Write a {SECONDS}-second narration (about {SECONDS * 2} words) for a vertical YouTube Short based on this story idea: {story}. "
+        f"Write a {seconds}-second narration (about {seconds * 2} words) for a vertical YouTube Short based on this story idea: {story}. "
         "Act as a film director: plan shots that always move, never leave the camera static without reason, "
         "and cut between sizes to follow the emotion. "
         'Return only JSON: {"title": "under 70 characters", "narration": "...", "style": "orbit" or "push", '
         '"shots": [{"seconds": number, "shot": "WS" or "OTS" or "MS" or "CU" or "ECU", '
         '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}]}. '
-        f"The shots must add up to {SECONDS} seconds, each 2 to 6 seconds, and open with a WS. "
+        f"The shots must add up to {seconds} seconds, each 2 to 6 seconds, and open with a WS. "
         "Keep it warm and simple."
     )
     r = requests.post(
@@ -111,10 +112,10 @@ async def make_voice(text, path, voice):
     await edge_tts.Communicate(text, voice or VOICE).save(path)
 
 
-def run_blender(cast_file, background, frames_dir, style, scale=1.0, shots_file=""):
+def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file=""):
     scene = HERE / "studio_scene.py"
     cmd = ["blender", "-b", "-P", str(scene), "--", cast_file, background or "-", frames_dir,
-           str(FRAMES), str(FPS), style, str(scale), shots_file or "-"]
+           str(frames), str(FPS), style, str(scale), shots_file or "-"]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=5 * 3600)
     tail = "\n".join(res.stdout.splitlines()[-25:])
     print(tail)
@@ -123,8 +124,7 @@ def run_blender(cast_file, background, frames_dir, style, scale=1.0, shots_file=
         sys.exit("Blender could not render the scene. The log above shows where it stopped.")
 
 
-def join(frames_dir, voice, out):
-    seconds = FRAMES / FPS
+def join(frames_dir, voice, out, seconds):
     fade_out = max(seconds - 0.5, 0)
     subprocess.run(
         ["ffmpeg", "-y", "-framerate", str(FPS), "-i", os.path.join(frames_dir, "frame_%04d.png"),
@@ -172,7 +172,12 @@ def main():
         sys.exit(f"Could not read the job ({job.status_code}): {job.text[:200]}")
     job = job.json()
     try:
-        script = gemini_script(job["story"])
+        try:
+            seconds = min(MAX_SECONDS, max(MIN_SECONDS, int(job.get("seconds") or DEFAULT_SECONDS)))
+        except (TypeError, ValueError):
+            seconds = DEFAULT_SECONDS
+        frames = FPS * seconds
+        script = gemini_script(job["story"], seconds)
         title = script["title"].strip()[:85]
         if "#Shorts" not in title:
             title = (title + " #Shorts")[:100]
@@ -195,11 +200,11 @@ def main():
             shots_json = os.path.join(work, "shots.json")
             with open(shots_json, "w", encoding="utf-8") as f:
                 json.dump(script.get("shots", []), f)
-            run_blender(cast_json, background, frames_dir, script["style"], scale, shots_json)
+            run_blender(cast_json, background, frames_dir, frames, script["style"], scale, shots_json)
             voice = os.path.join(work, "voice.mp3")
             asyncio.run(make_voice(script["narration"], voice, cast[0].get("voice", "")))
             final = os.path.join(work, "final.mp4")
-            join(frames_dir, voice, final)
+            join(frames_dir, voice, final, seconds)
             description = textwrap.shorten(script["narration"], width=900, placeholder="…") + "\n\nMade in Ultron Studio."
             video_id = upload(final, title, description)
     except SystemExit as e:
