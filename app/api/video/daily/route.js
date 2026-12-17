@@ -1,28 +1,37 @@
 import {currentUid} from "../../../../lib/auth";
-import {isOwner} from "../../../../lib/owner";
 import {db} from "../../../../lib/db";
-import {startVideoJob} from "../../../../lib/github";
+import {getVideoKeyInfo, PROVIDERS} from "../../../../lib/videoKeys";
+import {createShort} from "../../../../lib/shorts";
+import {LimitError} from "../../../../lib/limits";
 
-// The daily Short uploads to the owner's channel, so only the owner can see its status or start it.
-export const dynamic="force-dynamic";
+// Any signed-in user can make a Short with their own key. Each one goes to that user's own channel.
+export const dynamic = "force-dynamic";
 
-export async function GET(request){
-  const uid=await currentUid(request);
-  if(!uid)return Response.json({error:"Sign in first."},{status:401});
-  if(!isOwner(uid))return Response.json({owner:false});
-  const s=(await db().collection("system").doc("daily_video").get()).data()||{};
-  return Response.json({owner:true,status:s.status||"",title:s.title||"",videoUrl:s.videoUrl||"",error:s.error||"",reportedAt:s.reportedAt?new Date(s.reportedAt.toDate?.()||s.reportedAt).toISOString():""});
+export async function GET(request) {
+  const uid = await currentUid(request);
+  if (!uid) return Response.json({error: "Sign in first."}, {status: 401});
+  const s = (await db().collection("daily_status").doc(uid).get()).data() || {};
+  const saved = await getVideoKeyInfo(uid);
+  return Response.json({
+    saved,
+    providerLabel: saved ? PROVIDERS[saved.provider]?.label || saved.provider : "",
+    status: s.status || "",
+    title: s.title || "",
+    videoUrl: s.videoUrl || "",
+    error: s.error || "",
+    reportedAt: s.reportedAt ? new Date(s.reportedAt.toDate?.() || s.reportedAt).toISOString() : "",
+  });
 }
 
-export async function POST(request){
-  const uid=await currentUid(request);
-  if(!uid)return Response.json({error:"Sign in first."},{status:401});
-  if(!isOwner(uid))return Response.json({error:"Only the channel owner can start the daily Short."},{status:403});
-  const b=await request.json().catch(()=>({}));
-  try{
-    const topic=await startVideoJob(String(b?.topic||""));
-    return Response.json({ok:true,topic:topic||"the saved topic"});
-  }catch(e){
-    return Response.json({error:e.message||"Could not start the Short."},{status:400});
+export async function POST(request) {
+  const uid = await currentUid(request);
+  if (!uid) return Response.json({error: "Sign in first."}, {status: 401});
+  const b = await request.json().catch(() => ({}));
+  try {
+    const job = await createShort(uid, b?.topic);
+    return Response.json({ok: true, topic: job.topic, provider: job.provider});
+  } catch (e) {
+    const status = e instanceof LimitError ? 429 : 400;
+    return Response.json({error: e.message || "Could not start the Short."}, {status});
   }
 }
