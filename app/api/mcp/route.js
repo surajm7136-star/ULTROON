@@ -10,7 +10,7 @@ const PROTOCOL="2025-06-18";
 const TOOLS=[
   {name:"studio_list",description:"List the user's Ultron Studio characters and backgrounds, with their voices and emotes, and the five most recent videos.",inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"studio_videos",description:"List the user's recent Ultron Studio videos, with status and link.",inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:20}},additionalProperties:false}},
-  {name:"studio_render",description:"Render a Short in Ultron Studio with one to three characters on a background. It takes a few minutes and then appears in the video library. Use only when the user asks. The story must be at least 10 characters.",inputSchema:{type:"object",required:["characters","background","story"],properties:{characters:{type:"array",items:{type:"string"},minItems:1,maxItems:3,description:"Character names, as the user uses them."},background:{type:"string",description:"Background name."},story:{type:"string",minLength:10,maxLength:600},scale:{type:"number",minimum:0.3,maximum:3}},additionalProperties:false}},
+  {name:"studio_render",description:"Render a Short in Ultron Studio with one to three characters on a background. It takes a few minutes and then appears in the video library. Use only when the user asks. The story must be at least 10 characters.",inputSchema:{type:"object",required:["characters","background","story"],properties:{characters:{type:"array",items:{type:"string"},minItems:1,maxItems:3,description:"Character names, as the user uses them."},background:{type:"string",description:"Background name."},story:{type:"string",minLength:10,maxLength:600},scale:{type:"number",minimum:0.3,maximum:3},seconds:{type:"number",minimum:6,maximum:30,description:"Video length in seconds (6 to 30). Defaults to 12."}},additionalProperties:false}},
 ];
 
 const rpc=(id,result)=>({jsonrpc:"2.0",id,result});
@@ -48,7 +48,7 @@ export async function POST(request){
         const vids=await studioVideos(uid,clamp(a.limit,1,20,10));
         text=vids.map(v=>`${v.title||"untitled"} [${v.status}]${v.videoUrl?" "+v.videoUrl:""}`).join("\n")||"No videos yet.";
       }else if(name==="studio_render"){
-        text=await studioRender(uid,{characters:a.characters,background:a.background,story:a.story,scale:a.scale});
+        text=await studioRender(uid,{characters:a.characters,background:a.background,story:a.story,scale:a.scale,seconds:a.seconds});
       }else{
         return Response.json(rpcError(id,-32602,`Unknown tool: ${name}`));
       }
