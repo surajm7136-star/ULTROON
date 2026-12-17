@@ -129,7 +129,10 @@ def join(frames_dir, voice, out):
     subprocess.run(
         ["ffmpeg", "-y", "-framerate", str(FPS), "-i", os.path.join(frames_dir, "frame_%04d.png"),
          "-i", voice, "-t", f"{seconds:.2f}",
-         "-vf", f"fade=t=in:st=0:d=0.5,fade=t=out:st={fade_out:.2f}:d=0.5",
+         # Fades in and out, a soft vignette and light film grain for a finished look.
+         "-vf", f"fade=t=in:st=0:d=0.5,fade=t=out:st={fade_out:.2f}:d=0.5,vignette=PI/5,noise=alls=6:allf=t",
+         # Broadcast-style loudness for the narration (-14 LUFS, true peak -1.5 dB).
+         "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", out],
         check=True, capture_output=True,
     )
