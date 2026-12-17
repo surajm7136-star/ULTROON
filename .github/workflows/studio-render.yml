@@ -28,7 +28,12 @@ jobs:
           pip install edge-tts requests
       - name: Give Blender's Python numpy
         run: |
-          blender -b --python-expr "import bpy,subprocess;py=bpy.app.binary_path_python;subprocess.check_call([py,'-m','ensurepip','--upgrade']);subprocess.check_call([py,'-m','pip','install','--quiet','numpy'])"
+          PY=$(blender -b --factory-startup --python-expr "import bpy;print('PYBIN='+bpy.app.binary_path_python)" 2>/dev/null | grep '^PYBIN=' | cut -d= -f2-)
+          echo "Blender Python: $PY"
+          test -x "$PY"
+          "$PY" -m ensurepip --upgrade || true
+          "$PY" -m pip install --quiet numpy || "$PY" -m pip install --quiet --break-system-packages numpy
+          "$PY" -c "import numpy; print('numpy', numpy.__version__)"
       - name: Render and upload the Studio video
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
