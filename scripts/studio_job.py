@@ -51,15 +51,18 @@ def gemini_script(story, seconds, count):
     model = need("GEMINI_MODEL").removeprefix("models/").strip()
     prompt = (
         f"Write a {seconds}-second vertical YouTube Short based on this story idea: {story}. "
-        "Act as a film director: plan shots that always move, never leave the camera static without reason, "
-        "and cut between sizes to follow the emotion. "
+        "Act as a film director. First plan 10 different candidate shot plans (takes), each a full shot list. "
+        "Vary shot size, angle, lens, camera move and focus across the takes, and never repeat the same setup. "
+        "Score each take out of 100 on emotional impact, readability, composition, continuity and anime feasibility (20 each). "
+        "Plans always move; never leave the camera static without reason. "
         "Write the spoken part as dialogue between the characters, with no narrator. "
         f"There are {count} character(s), numbered from 0. Each line is at most 20 words, in that character's own voice, "
         "and the lines must not overlap. "
         'Return only JSON: {"title": "under 70 characters", "narration": "a one-sentence summary", "style": "orbit" or "push", '
         '"lines": [{"character": 0, "text": "...", "start": seconds into the video}], '
+        '"takes": [{"take_id": "Take_01", "setup": "short label", "score": 0 to 100, '
         '"shots": [{"seconds": number, "shot": "WS" or "OTS" or "MS" or "CU" or "ECU", '
-        '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}], '
+        '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}]}], '
         '"characters": [{"index": 0, "blink_sec": 2 to 6, "sway": 0.1 to 0.4, "hop": 0 to 0.2, "turn_deg": -30 to 30}]}. '
         "Give one entry in characters for each character, by index, with a distinct movement style for each. "
         f"The shots must add up to {seconds} seconds, each 2 to 6 seconds, and open with a WS. "
@@ -82,9 +85,42 @@ def gemini_script(story, seconds, count):
         data["narration"] = " ".join(line["text"] for line in data["lines"])
     if data.get("style") not in ("orbit", "push"):
         data["style"] = "orbit"
-    data["shots"] = clean_shots(data.get("shots"))
+    takes = clean_takes(data.get("takes"))
+    if takes:
+        # The code, not the model, picks the winner: the highest score wins, and the earliest take breaks ties.
+        best = max(takes, key=lambda t: t["score"])
+        data["shots"] = best["shots"]
+        data["take_selection"] = {"total_takes_generated": len(takes), "selected_take_id": best["take_id"],
+                                  "winner_score": best["score"],
+                                  "candidates": [{"take_id": t["take_id"], "setup": t["setup"], "score": t["score"]} for t in takes]}
+        print("TAKE SCORECARD:")
+        for t in takes:
+            print(f"  {t['take_id']} {t['score']:>3} {t['setup']}" + ("  <- selected" if t is best else ""))
+    else:
+        data["shots"] = clean_shots(data.get("shots"))
+        data["take_selection"] = None
     data["profiles"] = clean_profiles(data.get("characters"))
     return data
+
+
+def clean_takes(raw):
+    """Keep up to 10 valid candidate takes, each with a scored, cleaned shot list."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for t in raw[:10]:
+        if not isinstance(t, dict):
+            continue
+        shots = clean_shots(t.get("shots"))
+        try:
+            score = min(100.0, max(0.0, float(t.get("score", 0))))
+        except (TypeError, ValueError):
+            continue
+        if not shots:
+            continue
+        out.append({"take_id": str(t.get("take_id", f"Take_{len(out) + 1:02d}"))[:20],
+                    "setup": str(t.get("setup", ""))[:80], "score": score, "shots": shots})
+    return out
 
 
 def clean_lines(raw, count, seconds):
