@@ -120,11 +120,13 @@ for i, entry in enumerate(cast):
 
     # Without an animation, sway and bob the whole character so it moves.
     if not has_animation:
+        turn_dir = 1 if i % 2 == 0 else -1
         for f in range(1, frames + 1):
             t = (f - 1) / max(frames - 1, 1)
-            root.rotation_euler = (0, 0, math.sin(t * 2 * math.pi + i) * 0.12)
+            # Clear, readable motion: a sway, a slow turn, and a small hop several times per clip.
+            root.rotation_euler = (0, 0, math.sin(t * 2 * math.pi + i) * 0.25 + turn_dir * math.radians(25) * t)
             root.keyframe_insert("rotation_euler", frame=f)
-            root.delta_location = (0, 0, abs(math.sin(t * 4 * math.pi)) * 0.03)
+            root.delta_location = (0, 0, abs(math.sin(t * 6 * math.pi)) * 0.10)
             root.keyframe_insert("delta_location", frame=f)
 
 # A wider group needs the camera further back, so every character stays in the 9:16 frame.
@@ -209,16 +211,18 @@ for f in range(1, frames + 1):
     t = (f - 1) / max(frames - 1, 1)
     if style == "push":
         radius = (6.0 + (3.6 - 6.0) * t) * zoom
-        angle = 0.0
+        angle = math.radians(8 * math.sin(t * math.pi))
     else:  # orbit
         radius = 4.6 * zoom
-        angle = math.radians(-18 + 36 * t)
-    cam.location = (radius * math.sin(angle), -radius * math.cos(angle), 1.3)
+        angle = math.radians(-32 + 64 * t)
+    # A gentle rise and fall of the camera plus a slight handheld drift keeps the shot alive.
+    height = 1.3 + 0.15 * math.sin(t * 2 * math.pi) + 0.03 * math.sin(t * 17 * math.pi)
+    cam.location = (radius * math.sin(angle), -radius * math.cos(angle), height)
     cam.keyframe_insert("location", frame=f)
 
 # ---- effects: sparkles around the character, a soft glow on bright areas
 spark = None
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.012, location=(0, 0, 0))
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.035, location=(0, 0, 0))
 spark = bpy.context.active_object
 spark.name = "Spark"
 spark_mat = bpy.data.materials.new("Sparkle")
@@ -226,24 +230,33 @@ spark_mat.use_nodes = True
 sn = spark_mat.node_tree.nodes
 sn["Principled BSDF"].inputs["Base Color"].default_value = (1.0, 0.85, 0.4, 1)
 sn["Principled BSDF"].inputs["Emission Color"].default_value = (1.0, 0.85, 0.4, 1)
-sn["Principled BSDF"].inputs["Emission Strength"].default_value = 12
+sn["Principled BSDF"].inputs["Emission Strength"].default_value = 25
 spark.data.materials.append(spark_mat)
 
-bpy.ops.mesh.primitive_plane_add(size=0.6, location=(0, 0, 1.0))
+# Sparks drift up around the whole character, not just one spot, so they read on a phone screen.
+bpy.ops.mesh.primitive_plane_add(size=1.6, location=(0, 0, 0.9))
 emitter = bpy.context.active_object
 emitter.name = "SparkEmitter"
 emitter.hide_render = True
 psys_mod = emitter.modifiers.new("Sparks", "PARTICLE_SYSTEM")
 pset = bpy.data.particles.new("Sparks")
-pset.count = 80
-pset.lifetime = 40
+pset.count = 160
+pset.lifetime = 60
 pset.frame_start = 1
 pset.frame_end = frames
 pset.render_type = "OBJECT"
 pset.instance_object = spark
-pset.normal_factor = 0.4
-pset.factor_random = 0.6
+pset.normal_factor = 0.2
+pset.factor_random = 0.8
+pset.use_dynamic_rotation = True
 psys_mod.particle_system.settings = pset
+
+# A cyan glow light that pulses, so the scene itself has a visible effect.
+pulse = light("Pulse", "POINT", (0, -1.2, 1.0), 150, (0.4, 0.8, 1.0))
+for f in range(1, frames + 1):
+    t = (f - 1) / max(frames - 1, 1)
+    pulse.data.energy = 150 + 110 * math.sin(t * 8 * math.pi) ** 2
+    pulse.data.keyframe_insert("energy", frame=f)
 
 try:
     scene.use_nodes = True
