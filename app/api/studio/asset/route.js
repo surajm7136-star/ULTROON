@@ -1,4 +1,5 @@
 import {get} from "@vercel/blob";
+import {isBuiltinPath,builtinUrl} from "../../../../lib/builtinAssets";
 import {db} from "../../../../lib/db";
 
 // Streams one of a job's uploaded files to the render workflow (CRON_SECRET bearer). Files stay private.
@@ -16,6 +17,12 @@ export async function GET(req){
   if(!snap.exists)return Response.json({error:"Unknown job"},{status:404});
   const d=snap.data();
   const path=which==='background'?d.background:(d.cast?.[index]?.path||(index===0?d.character:""));
+  if(isBuiltinPath(path)){
+    // Built-in files are public, so the render fetches them from this site.
+    const r=await fetch(builtinUrl(url.origin,path));
+    if(!r.ok)return Response.json({error:"Built-in file not found"},{status:404});
+    return new Response(r.body,{headers:{"Content-Type":r.headers.get("content-type")||"application/octet-stream"}});
+  }
   if(!path||!path.startsWith(`studio/${d.uid}/`))return Response.json({error:"Bad file"},{status:400});
   const r=await get(path,{access:"private"});
   if(!r||r.statusCode!==200)return Response.json({error:"File not found"},{status:404});

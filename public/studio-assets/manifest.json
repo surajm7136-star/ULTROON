@@ -1,0 +1,61 @@
+{
+  "characters": [
+    {
+      "path": "builtin/character/ren_kurosawa.glb",
+      "name": "Ren Kurosawa",
+      "role": "Agile katana duelist",
+      "personality": "Calm, precise and quietly confident. Speaks in short tactical lines and never wastes a move.",
+      "look": "Slim build, dark navy hair, navy jacket with a white scarf, cyan-glowing eyes, katana in the right hand.",
+      "voice": "en-US-GuyNeural",
+      "voice_notes": "Crisp and mid-low. A quick, clipped delivery suits short lines.",
+      "emote": "",
+      "scale": 1.0,
+      "movement_notes": "Light, quick dash gait. Snaps into a guard and adjusts the scarf between exchanges.",
+      "palette": [
+        "#1d2a44",
+        "#f2f2f2",
+        "#2b3a8c",
+        "#7ff3ff"
+      ]
+    },
+    {
+      "path": "builtin/character/gorgon_vance.glb",
+      "name": "Gorgon Vance",
+      "role": "Heavy shock-gauntlet brawler",
+      "personality": "Loud, boastful and heavy-handed. Talks in punchy fragments and enjoys the noise of a fight.",
+      "look": "Broad, armoured torso in gunmetal with orange trim, shaved head, glowing cyan shock gauntlet on the right hand.",
+      "voice": "en-GB-RyanNeural",
+      "voice_notes": "Deep and rough. Loud, drawn-out words, with short bursts between them.",
+      "emote": "",
+      "scale": 1.0,
+      "movement_notes": "Heavy, wide stomp. Slams the gauntlet and cracks the neck between blows.",
+      "palette": [
+        "#5a5f6b",
+        "#3a3f4a",
+        "#ff7a1a",
+        "#4fe3ff"
+      ]
+    }
+  ],
+  "backgrounds": [
+    {
+      "path": "builtin/background/rainblade_overpass.png",
+      "name": "Rainblade Overpass",
+      "mood": "Storm, neon and night",
+      "weather": "rain",
+      "time": "Midnight",
+      "description": "A rain-soaked neon city behind an overpass. A long midnight train passes beneath, and lightning cuts through a deep indigo sky with an amber glow at the horizon.",
+      "palette": [
+        "#0b0d24",
+        "#2c184a",
+        "#f09646",
+        "#5ff0ff",
+        "#ff3ea5"
+      ],
+      "size": [
+        1080,
+        1920
+      ]
+    }
+  ]
+}
