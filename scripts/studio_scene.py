@@ -192,6 +192,8 @@ for i, entry in enumerate(cast):
     enter_x = -0.8 if i % 2 == 0 else 0.8
     # Each character's movement style (from the director's profile), with the defaults if none was given.
     prof = entry.get("profile") or {}
+    # When this character speaks: [start, end] seconds from the dialogue track.
+    speech = [(float(a), float(b)) for a, b in (entry.get("speech") or [])]
     blink_sec = float(prof.get("blink_sec", 4.0))
     sway_amt = float(prof.get("sway", 0.25))
     hop_amt = float(prof.get("hop", 0.10))
@@ -213,6 +215,7 @@ for i, entry in enumerate(cast):
         fq = ((f - 1) // 2) * 2 + 1 if ANIME else f
         t = (fq - 1) / max(frames - 1, 1)
         tsec = (fq - 1) / fps
+        talking = any(a <= tsec < b for a, b in speech)
         ease = 1 - (1 - min(tsec / 1.0, 1.0)) ** 3
         glide = enter_x * (1 - ease)
         hop = 0.0
@@ -223,13 +226,17 @@ for i, entry in enumerate(cast):
         root.delta_location = (glide, 0, hop)
         root.keyframe_insert("delta_location", frame=f)
         breath = scale_val * 0.012 * math.sin(tsec / 3.5 * 2 * math.pi)
+        if talking and not mouth_keys:
+            # No mouth shape in this model: a quick head-bob on each syllable stands in for lip movement.
+            breath += scale_val * 0.02 * abs(math.sin(tsec * 2 * math.pi * 4))
         root.delta_scale = (breath, breath, breath)
         root.keyframe_insert("delta_scale", frame=f)
         for kb in blink_keys:
             kb.value = 1.0 if (tsec % blink_sec) < 0.12 else 0.0
             kb.keyframe_insert("value", frame=f)
         for kb in mouth_keys:
-            kb.value = max(0.0, math.sin(tsec * 2 * math.pi * 4.5 + i)) * 0.35
+            # Mouth follows the speech: open and close while the character talks, closed otherwise.
+            kb.value = (0.3 + 0.7 * abs(math.sin(tsec * 2 * math.pi * 6 + i))) if talking else 0.0
             kb.keyframe_insert("value", frame=f)
 
 # A wider group needs the camera further back, so every character stays in the 9:16 frame.
@@ -401,6 +408,37 @@ pset.normal_factor = 0.2
 pset.factor_random = 0.8
 pset.use_dynamic_rotation = True
 psys_mod.particle_system.settings = pset
+
+# Rain: thin falling streaks over the whole scene, when the director sets the weather to rain.
+if os.environ.get("STUDIO_WEATHER", "clear") == "rain":
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, -10))
+    drop = bpy.context.active_object
+    drop.name = "RainDrop"
+    drop.scale = (0.004, 0.004, 0.22)
+    drop_mat = bpy.data.materials.new("Rain")
+    drop_mat.use_nodes = True
+    dn = drop_mat.node_tree.nodes
+    dn["Principled BSDF"].inputs["Base Color"].default_value = (0.6, 0.75, 1.0, 1)
+    dn["Principled BSDF"].inputs["Emission Color"].default_value = (0.6, 0.75, 1.0, 1)
+    dn["Principled BSDF"].inputs["Emission Strength"].default_value = 3
+    drop.data.materials.append(drop_mat)
+    bpy.ops.mesh.primitive_plane_add(size=10, location=(0, 0, 6))
+    rain_em = bpy.context.active_object
+    rain_em.name = "RainEmitter"
+    rain_em.hide_render = True
+    rain_em.rotation_euler = (math.pi, 0, 0)  # normal points down, so the drops fall
+    rmod = rain_em.modifiers.new("Rain", "PARTICLE_SYSTEM")
+    rset = bpy.data.particles.new("Rain")
+    rset.count = 600
+    rset.lifetime = 60
+    rset.frame_start = 1
+    rset.frame_end = frames
+    rset.render_type = "OBJECT"
+    rset.instance_object = drop
+    rset.normal_factor = 0.6
+    rset.factor_random = 0.3
+    rmod.particle_system.settings = rset
+    print("RAIN ON")
 
 # A cyan glow light that pulses, so the scene itself has a visible effect.
 pulse = light("Pulse", "POINT", (0, -1.2, 1.0), 150, (0.4, 0.8, 1.0))
