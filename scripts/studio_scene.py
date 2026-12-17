@@ -73,6 +73,8 @@ def bounds(objs):
 
 # ---- anime look helpers
 ANIME = os.environ.get("STUDIO_ANIME", "1") == "1"
+# The inked outline is off by default: its dark copy can cover the whole character on a dark background.
+OUTLINE = os.environ.get("STUDIO_OUTLINE", "0") == "1"
 OUTLINE_RGBA = (0.12, 0.08, 0.14, 1)
 
 
@@ -175,10 +177,11 @@ for i, entry in enumerate(cast):
                     toon_material(slot.material)
             except Exception as e:
                 print("TOON FAILED", i, e)
-            try:
-                add_outline(o)
-            except Exception as e:
-                print("OUTLINE FAILED", i, e)
+            if OUTLINE:
+                try:
+                    add_outline(o)
+                except Exception as e:
+                    print("OUTLINE FAILED", i, e)
 
     # Life for every character, rigged or not:
     #  - a glide in from the side over the first second,
