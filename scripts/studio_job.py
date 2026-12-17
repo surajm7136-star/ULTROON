@@ -74,12 +74,17 @@ def gemini_script(story, seconds, count):
         "Use rain only if the story is set in rain. "
         "Keep it clear and vivid."
     )
-    r = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-        json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]},
-        timeout=120,
-    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    # The model is sometimes briefly overloaded (429 or 503). Wait and try again rather than failing the video.
+    for attempt in range(5):
+        r = requests.post(url, headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                          json=body, timeout=120)
+        if r.ok or r.status_code not in (429, 500, 502, 503, 504):
+            break
+        wait = 10 * (attempt + 1)
+        print(f"Gemini is busy ({r.status_code}); trying again in {wait}s (attempt {attempt + 2} of 5)")
+        time.sleep(wait)
     if not r.ok:
         sys.exit(f"Gemini refused the request ({r.status_code}): {r.text[:300]}")
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
