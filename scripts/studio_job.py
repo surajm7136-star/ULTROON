@@ -322,7 +322,7 @@ async def make_voice(text, path, voice):
     raise last
 
 
-STATUS_KEYS = ("SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RAIN", "RENDERING", "RENDER DONE")
+STATUS_KEYS = ("PLACED", "OBJ", "SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RAIN", "RENDERING", "RENDER DONE")
 
 
 def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file="", plain=False, weather="clear"):
@@ -413,7 +413,7 @@ def main():
         title = script["title"].strip()[:85]
         if "#Shorts" not in title:
             title = (title + " #Shorts")[:100]
-        print("Title:", title, "| style:", script["style"], "| weather:", script["weather"])
+        print("Title:", title, "| style:", script["style"], "| weather:", script["weather"], "| seconds:", seconds)
         with tempfile.TemporaryDirectory() as work:
             # Up to three characters. Each has its own voice, movement profile and emote.
             voices = [c.get("voice") or DEFAULT_VOICES[i] for i, c in enumerate(cast)]
