@@ -71,6 +71,50 @@ def bounds(objs):
     return lo, hi
 
 
+# ---- anime look helpers
+ANIME = os.environ.get("STUDIO_ANIME", "1") == "1"
+OUTLINE_RGBA = (0.12, 0.08, 0.14, 1)
+
+
+def toon_material(mat):
+    """Swap a Principled surface for a stepped toon shader, keeping its base colour or texture."""
+    if not mat or not mat.use_nodes:
+        return
+    nt = mat.node_tree
+    pb = next((nd for nd in nt.nodes if nd.type == "BSDF_PRINCIPLED"), None)
+    out = next((nd for nd in nt.nodes if nd.type == "OUTPUT_MATERIAL"), None)
+    if pb is None or out is None:
+        return
+    toon = nt.nodes.new("ShaderNodeBsdfToon")
+    toon.inputs["Size"].default_value = 0.5
+    toon.inputs["Smooth"].default_value = 0.03
+    base = pb.inputs["Base Color"]
+    if base.is_linked:
+        nt.links.new(base.links[0].from_socket, toon.inputs["Color"])
+    else:
+        toon.inputs["Color"].default_value = base.default_value
+    nt.links.new(toon.outputs["BSDF"], out.inputs["Surface"])
+
+
+def add_outline(o):
+    """An inverted-hull outline: a flipped, slightly inflated copy in dark ink, seen only at the edges."""
+    dup = o.copy()
+    dup.data = o.data.copy()
+    dup.data.materials.clear()
+    ink = bpy.data.materials.new("Outline")
+    ink.use_nodes = True
+    ink.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = OUTLINE_RGBA
+    dup.data.materials.append(ink)
+    for c in o.users_collection:
+        c.objects.link(dup)
+    mod = dup.modifiers.new("Outline", "SOLIDIFY")
+    mod.thickness = 0.012
+    mod.offset = 1.0
+    mod.use_flip_normals = True
+    dup.visible_shadow = False
+    return dup
+
+
 # ---- characters: each scaled to 1.8 m, stood on the ground, placed side by side (up to three)
 SPACING = 1.0
 
@@ -123,6 +167,19 @@ for i, entry in enumerate(cast):
             print("EMOTE NOT FOUND", i, ":", emote)
     print("SKELETON", i, ":", "animated" if has_animation else "no animation")
 
+    # Anime look: stepped toon shading and an inked outline. Each step falls back to the plain look on error.
+    if ANIME:
+        for o in [x for x in objs if x.type == "MESH"]:
+            try:
+                for slot in o.material_slots:
+                    toon_material(slot.material)
+            except Exception as e:
+                print("TOON FAILED", i, e)
+            try:
+                add_outline(o)
+            except Exception as e:
+                print("OUTLINE FAILED", i, e)
+
     # Life for every character, rigged or not:
     #  - a glide in from the side over the first second,
     #  - a breathing pulse in scale,
@@ -142,8 +199,10 @@ for i, entry in enumerate(cast):
     print("SHAPE KEYS", i, ": blink", len(blink_keys), "mouth", len(mouth_keys))
     scale_val = s
     for f in range(1, frames + 1):
-        t = (f - 1) / max(frames - 1, 1)
-        tsec = (f - 1) / fps
+        # Characters animate on twos (12 fps) for the anime look; the camera and effects stay at full rate.
+        fq = ((f - 1) // 2) * 2 + 1 if ANIME else f
+        t = (fq - 1) / max(frames - 1, 1)
+        tsec = (fq - 1) / fps
         ease = 1 - (1 - min(tsec / 1.0, 1.0)) ** 3
         glide = enter_x * (1 - ease)
         hop = 0.0
@@ -219,7 +278,7 @@ def light(name, kind, location, energy, color=(1, 1, 1)):
     return ob
 
 
-key = light("Key", "AREA", (2.5, -3.5, 3.0), 900)
+key = light("Key", "AREA", (2.5, -3.5, 3.0), 900, (1.0, 0.9, 0.78))
 key.data.size = 3
 rim = light("Rim", "AREA", (-2.5, 3.0, 2.5), 1400, (0.5, 0.85, 1.0))
 rim.data.size = 2
