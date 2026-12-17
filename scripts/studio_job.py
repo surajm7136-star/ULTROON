@@ -52,7 +52,9 @@ def gemini_script(story, seconds):
         "and cut between sizes to follow the emotion. "
         'Return only JSON: {"title": "under 70 characters", "narration": "...", "style": "orbit" or "push", '
         '"shots": [{"seconds": number, "shot": "WS" or "OTS" or "MS" or "CU" or "ECU", '
-        '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}]}. '
+        '"focus": 0, 1 or 2 (character index), "move": "orbit" or "push" or "dolly" or "handheld" or "static"}], '
+        '"characters": [{"index": 0, "blink_sec": 2 to 6, "sway": 0.1 to 0.4, "hop": 0 to 0.2, "turn_deg": -30 to 30}]}. '
+        "Give one entry in characters for each character, by index, with a distinct movement style for each. "
         f"The shots must add up to {seconds} seconds, each 2 to 6 seconds, and open with a WS. "
         "Keep it warm and simple."
     )
@@ -71,7 +73,27 @@ def gemini_script(story, seconds):
     if data.get("style") not in ("orbit", "push"):
         data["style"] = "orbit"
     data["shots"] = clean_shots(data.get("shots"))
+    data["profiles"] = clean_profiles(data.get("characters"))
     return data
+
+
+def clean_profiles(raw):
+    """Movement style per character, clamped to safe ranges. Missing values keep the scene defaults."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for p in raw[:3]:
+        if not isinstance(p, dict):
+            out.append({})
+            continue
+        prof = {}
+        for key, lo, hi in (("blink_sec", 1.5, 8.0), ("sway", 0.0, 0.5), ("hop", 0.0, 0.25), ("turn_deg", -45.0, 45.0)):
+            try:
+                prof[key] = min(hi, max(lo, float(p[key])))
+            except (KeyError, TypeError, ValueError):
+                pass
+        out.append(prof)
+    return out
 
 
 SHOT_SIZES = ("WS", "OTS", "MS", "CU", "ECU")
@@ -189,7 +211,9 @@ def main():
             for i, c in enumerate(cast):
                 ext = os.path.splitext(c["path"])[1].lower() or ".glb"
                 path = download("character", os.path.join(work, f"character{i}{ext}"), index=i)
-                cast_files.append({"file": path, "emote": c.get("emote", "")})
+                profiles = script.get("profiles", [])
+                cast_files.append({"file": path, "emote": c.get("emote", ""),
+                                   "profile": profiles[i] if i < len(profiles) else {}})
             cast_json = os.path.join(work, "cast.json")
             with open(cast_json, "w", encoding="utf-8") as f:
                 json.dump(cast_files, f)
