@@ -1,9 +1,9 @@
 "use client";
 // Studio panel that connects the signed-in user's Claude to their own Studio.
-// The Claude logo loads from /claude-logo.jpg when that file exists; otherwise a "C" badge is shown.
 import {useEffect,useState} from "react";
 import {usePanelOpen,PanelToggle} from "./Panel";
 import {Icon} from "./Icon";
+import ClaudeMascot from "./ClaudeMascot";
 
 const css=`
 .cp{position:relative;overflow:hidden}
@@ -74,7 +74,6 @@ export default function ClaudePanel(){
   const [err,setErr]=useState("");
   const [copied,setCopied]=useState("");
   const [confirming,setConfirming]=useState(false);
-  const [logoOk,setLogoOk]=useState(true);
 
   useEffect(()=>{
     fetch("/api/mcp/token",{cache:"no-store"}).then(r=>r.json()).then(setState).catch(()=>setState({signedIn:false}));
@@ -123,9 +122,7 @@ export default function ClaudePanel(){
       <style dangerouslySetInnerHTML={{__html:css}}/>
       <div className="cp-head">
         <div className="cp-brand" aria-hidden="true">
-          {logoOk
-            ? <img src="/claude-logo.jpg" alt="" onError={()=>setLogoOk(false)}/>
-            : <span className="cp-mono">C</span>}
+          <ClaudeMascot size={34}/>
         </div>
         <div className="cp-titles">
           <div className="cp-title" id="cp-title">Claude</div>
