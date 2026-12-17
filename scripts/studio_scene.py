@@ -123,16 +123,45 @@ for i, entry in enumerate(cast):
             print("EMOTE NOT FOUND", i, ":", emote)
     print("SKELETON", i, ":", "animated" if has_animation else "no animation")
 
-    # Without an animation, sway and bob the whole character so it moves.
-    if not has_animation:
-        turn_dir = 1 if i % 2 == 0 else -1
-        for f in range(1, frames + 1):
-            t = (f - 1) / max(frames - 1, 1)
-            # Clear, readable motion: a sway, a slow turn, and a small hop several times per clip.
+    # Life for every character, rigged or not:
+    #  - a glide in from the side over the first second,
+    #  - a breathing pulse in scale,
+    #  - blinks and mouth movement through any blink or jaw shape keys the model has,
+    #  - and, without an emote, a sway, a slow turn and a hop.
+    turn_dir = 1 if i % 2 == 0 else -1
+    enter_x = -1.2 if i % 2 == 0 else 1.2
+    blink_keys, mouth_keys = [], []
+    for o in objs:
+        if o.type == "MESH" and o.data.shape_keys:
+            for kb in o.data.shape_keys.key_blocks:
+                nm = kb.name.lower()
+                if "blink" in nm or nm in ("eyeclosed", "eyesclosed"):
+                    blink_keys.append(kb)
+                elif "jaw" in nm or ("mouth" in nm and "open" in nm):
+                    mouth_keys.append(kb)
+    print("SHAPE KEYS", i, ": blink", len(blink_keys), "mouth", len(mouth_keys))
+    scale_val = s
+    for f in range(1, frames + 1):
+        t = (f - 1) / max(frames - 1, 1)
+        tsec = (f - 1) / fps
+        ease = 1 - (1 - min(tsec / 1.0, 1.0)) ** 3
+        glide = enter_x * (1 - ease)
+        hop = 0.0
+        if not has_animation:
             root.rotation_euler = (0, 0, math.sin(t * 2 * math.pi + i) * 0.25 + turn_dir * math.radians(25) * t)
             root.keyframe_insert("rotation_euler", frame=f)
-            root.delta_location = (0, 0, abs(math.sin(t * 6 * math.pi)) * 0.10)
-            root.keyframe_insert("delta_location", frame=f)
+            hop = abs(math.sin(t * 6 * math.pi)) * 0.10
+        root.delta_location = (glide, 0, hop)
+        root.keyframe_insert("delta_location", frame=f)
+        breath = scale_val * 0.012 * math.sin(tsec / 3.5 * 2 * math.pi)
+        root.delta_scale = (breath, breath, breath)
+        root.keyframe_insert("delta_scale", frame=f)
+        for kb in blink_keys:
+            kb.value = 1.0 if (tsec % 4.0) < 0.12 else 0.0
+            kb.keyframe_insert("value", frame=f)
+        for kb in mouth_keys:
+            kb.value = max(0.0, math.sin(tsec * 2 * math.pi * 4.5 + i)) * 0.35
+            kb.keyframe_insert("value", frame=f)
 
 # A wider group needs the camera further back, so every character stays in the 9:16 frame.
 span = SPACING * max(n - 1, 0) + 1.2
