@@ -1,13 +1,12 @@
 name: Daily video
 
+# Runs one Short job at a time. Each job is started by a user from Ultron, with that user's own video key.
 on:
-  schedule:
-    - cron: "30 4 * * *"   # 10:00 IST every day, using video/topic.txt
   workflow_dispatch:
     inputs:
-      topic:
-        description: "Topic for this video (leave empty to use video/topic.txt)"
-        required: false
+      job_id:
+        description: "Short job id from Ultron"
+        required: true
         type: string
 
 concurrency:
@@ -17,7 +16,7 @@ concurrency:
 jobs:
   video:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,14 +26,12 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg
-          pip install gradio_client edge-tts requests
-      - name: Make and upload the video
+          pip install edge-tts requests
+      - name: Make and upload the Short
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          JOB_ID: ${{ github.event.inputs.job_id }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           ULTRON_URL: ${{ secrets.ULTRON_URL }}
-          OWNER_UID: ${{ secrets.OWNER_UID }}
-          TOPIC: ${{ github.event.inputs.topic }}
         run: python scripts/daily_video.py

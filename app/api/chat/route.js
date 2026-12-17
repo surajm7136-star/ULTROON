@@ -10,7 +10,7 @@ import {updateMyVideo,setYouTubeAuto,runYouTubeAuto} from "../../../lib/youtube"
 import {isOwner} from "../../../lib/owner";
 import {studioSummary,studioRename,studioSetVoice,studioSetEmote,studioDelete,studioRender} from "../../../lib/studioAgent";
 import {VOICES} from "../../../lib/studioVoices";
-import {startVideoJob} from "../../../lib/github";
+import {createShort} from "../../../lib/shorts";
 async function gem(system,text){
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent`,{method:"POST",headers:{"x-goog-api-key":process.env.GEMINI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text}]}]})});
   const d=await r.json();
@@ -125,10 +125,10 @@ export async function POST(req){
       }else if(OWNER_ONLY.has(f.name)&&!owner){
         results.push("Only the owner can give that command.");
       }else if(f.name==="make_video"){
-        const t=await startVideoJob(f.args?.topic);
-        results.push(`Started the video on "${t}". It takes a few minutes, then I'll upload it to your channel. Ask me for the daily video status to see the result.`);
+        const t=await createShort(uid,f.args?.topic);
+        results.push(`Started the video on "${t.topic}". It takes a few minutes, then I'll upload it to your channel. Ask me for the daily video status to see the result.`);
       }else if(f.name==="daily_video_status"){
-        const s=(await db().collection("system").doc("daily_video").get()).data();
+        const s=(await db().collection("daily_status").doc(uid).get()).data();
         results.push(s?`Last daily video (${s.reportedAt?new Date(s.reportedAt.toDate?s.reportedAt.toDate():s.reportedAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"}):"time unknown"}): ${s.status==="uploaded"?"uploaded \""+s.title+"\" "+s.videoUrl:"failed"+(s.error?": "+s.error:"")}.`:"No daily video run has been reported yet.");
       }else if(f.name==="set_youtube_automation"){
         const s=await setYouTubeAuto(uid,f.args||{});
