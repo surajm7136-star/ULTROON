@@ -75,20 +75,35 @@ def gemini_script(story, seconds, count):
         "Keep it clear and vivid."
     )
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
-    # The model is sometimes briefly overloaded (429 or 503). Wait and try again rather than failing the video.
-    for attempt in range(5):
-        r = requests.post(url, headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                          json=body, timeout=120)
-        if r.ok or r.status_code not in (429, 500, 502, 503, 504):
+    # Ask for JSON directly, with room for ten full takes, so the reply is not cut off part way.
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": 8192,
+                                 "temperature": 0.9}}
+    data = None
+    for parse_try in range(3):
+        r = None
+        # The model is sometimes briefly overloaded (429 or 503). Wait and try again rather than failing the video.
+        for attempt in range(5):
+            r = requests.post(url, headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                              json=body, timeout=120)
+            if r.ok or r.status_code not in (429, 500, 502, 503, 504):
+                break
+            wait = 10 * (attempt + 1)
+            print(f"Gemini is busy ({r.status_code}); trying again in {wait}s (attempt {attempt + 2} of 5)")
+            time.sleep(wait)
+        if not r.ok:
+            sys.exit(f"Gemini refused the request ({r.status_code}): {r.text[:300]}")
+        cand = r.json()["candidates"][0]
+        text = cand["content"]["parts"][0]["text"]
+        try:
+            data = json.loads(text.replace("```json", "").replace("```", "").strip())
             break
-        wait = 10 * (attempt + 1)
-        print(f"Gemini is busy ({r.status_code}); trying again in {wait}s (attempt {attempt + 2} of 5)")
-        time.sleep(wait)
-    if not r.ok:
-        sys.exit(f"Gemini refused the request ({r.status_code}): {r.text[:300]}")
-    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-    data = json.loads(text.replace("```json", "").replace("```", "").strip())
+        except json.JSONDecodeError:
+            print(f"Gemini returned unreadable JSON (finish: {cand.get('finishReason')}); asking again "
+                  f"(attempt {parse_try + 2} of 3)")
+            time.sleep(5)
+    if data is None:
+        sys.exit("Gemini kept returning unreadable JSON")
     data["lines"] = clean_lines(data.get("lines"), count, seconds)
     if not data.get("narration") and not data["lines"]:
         sys.exit("Gemini returned no dialogue or narration")
