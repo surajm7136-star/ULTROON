@@ -1,5 +1,6 @@
 import {uidForKey} from "../../../lib/mcpTokens";
 import {studioSummary,studioVideos,studioRender} from "../../../lib/studioAgent";
+import {logActivity} from "../../../lib/mcpActivity";
 
 // Ultron Studio for Claude, over the Model Context Protocol (JSON-RPC over HTTP).
 // Claude connects with the user's key as a bearer token. Each key reaches only its own user's Studio.
@@ -51,11 +52,13 @@ export async function POST(request){
       }else{
         return Response.json(rpcError(id,-32602,`Unknown tool: ${name}`));
       }
+      await logActivity(uid,{tool:name,ok:true,summary:text}).catch(()=>{});
       return Response.json(rpc(id,{content:[{type:"text",text}]}));
     }
     return Response.json(rpcError(id,-32601,`Method not found: ${method}`));
   }catch(e){
     // Tool errors go back as a normal result marked isError, so Claude can explain them.
+    await logActivity(uid,{tool:params?.name,ok:false,summary:e.message}).catch(()=>{});
     return Response.json(rpc(id,{content:[{type:"text",text:e.message}],isError:true}));
   }
 }
