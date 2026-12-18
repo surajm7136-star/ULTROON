@@ -468,6 +468,21 @@ scene.frame_set(1)
 bpy.context.view_layer.update()
 from bpy_extras.object_utils import world_to_camera_view
 print("CAMERA", tuple(round(v, 2) for v in cam.matrix_world.translation), "TARGET", tuple(round(v, 2) for v in target.location))
+# Diagnostics: the figures' skinned meshes as they really draw at frame 1 (after the emote's pose).
+dg = bpy.context.evaluated_depsgraph_get()
+for o in scene.objects:
+    if o.type == "MESH" and o.name.startswith("Sculpted"):
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        coords = [tuple(ev.matrix_world @ v.co) for v in me.vertices]
+        act = o.parent.animation_data.action.name if (o.parent and o.parent.animation_data and o.parent.animation_data.action) else None
+        if coords:
+            mins = tuple(round(min(c[k] for c in coords), 2) for k in range(3))
+            maxs = tuple(round(max(c[k] for c in coords), 2) for k in range(3))
+            print("EVAL", o.name, "verts", len(coords), "min", mins, "max", maxs, "action", act)
+        else:
+            print("EVAL", o.name, "verts 0 action", act)
+        ev.to_mesh_clear()
 for o in scene.objects:
     if o.type == "MESH":
         ndc = world_to_camera_view(scene, cam, o.matrix_world.translation)
