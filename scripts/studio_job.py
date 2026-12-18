@@ -324,7 +324,7 @@ async def make_voice(text, path, voice):
     raise last
 
 
-STATUS_KEYS = ("PLACED", "OBJ", "SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RAIN", "RENDERING", "RENDER DONE")
+STATUS_KEYS = ("CAMERA", "VIEW", "PLACED", "OBJ", "SKELETON", "PROFILE", "SHAPE", "CAST", "SHOTS", "TOON", "OUTLINE", "EFFECTS", "EMOTE", "RAIN", "RENDERING", "RENDER DONE")
 
 
 def run_blender(cast_file, background, frames_dir, frames, style, scale=1.0, shots_file="", plain=False, weather="clear", plain_figures=False):
