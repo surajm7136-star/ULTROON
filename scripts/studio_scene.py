@@ -463,6 +463,16 @@ if os.environ.get("STUDIO_WEATHER", "clear") == "rain":
 
 # A cyan glow light that pulses, so the scene itself has a visible effect.
 pulse = light("Pulse", "POINT", (0, -1.2, 1.0), 150, (0.4, 0.8, 1.0))
+# Diagnostics: where the camera is and where each figure lands in its view (0 to 1 is on screen).
+scene.frame_set(1)
+bpy.context.view_layer.update()
+from bpy_extras.object_utils import world_to_camera_view
+print("CAMERA", tuple(round(v, 2) for v in cam.matrix_world.translation), "TARGET", tuple(round(v, 2) for v in target.location))
+for o in scene.objects:
+    if o.type == "MESH":
+        ndc = world_to_camera_view(scene, cam, o.matrix_world.translation)
+        print("VIEW", o.name, "x", round(ndc.x, 2), "y", round(ndc.y, 2), "depth", round(ndc.z, 2))
+
 for f in range(1, frames + 1):
     t = (f - 1) / max(frames - 1, 1)
     pulse.data.energy = 150 + 110 * math.sin(t * 8 * math.pi) ** 2

@@ -387,6 +387,11 @@ def join(frames_dir, voice, out, seconds):
     )
 
 
+def clean_text(text):
+    """YouTube rejects angle brackets and control characters in titles and descriptions."""
+    return "".join(ch for ch in str(text).replace("<", "").replace(">", "") if ch == "\n" or ch >= " ")
+
+
 def upload(path, title, description):
     owner = need("OWNER_UID")
     t = requests.post(f"{BASE}/api/youtube/token", headers={**auth(), "Content-Type": "application/json"},
@@ -395,7 +400,7 @@ def upload(path, title, description):
     access = t.json()["access_token"]
     size = os.path.getsize(path)
     meta = {
-        "snippet": {"title": title[:95], "description": description[:4000], "categoryId": "22"},
+        "snippet": {"title": clean_text(title)[:95], "description": clean_text(description)[:4000], "categoryId": "22"},
         "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True},
     }
     start = requests.post(UPLOAD_URL, headers={
@@ -404,7 +409,8 @@ def upload(path, title, description):
         "X-Upload-Content-Length": str(size),
         "X-Upload-Content-Type": "video/mp4",
     }, json=meta, timeout=60)
-    start.raise_for_status()
+    if not start.ok:
+        raise RuntimeError(f"YouTube refused the upload ({start.status_code}): {start.text[:400]}")
     session = start.headers["Location"]
     with open(path, "rb") as f:
         done = requests.put(session, data=f, headers={"Content-Type": "video/mp4"}, timeout=1800)
