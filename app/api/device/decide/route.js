@@ -13,6 +13,8 @@ export async function POST(req){
     message:`decide|${deviceId}|${approvalId}|${decision}|${timestamp}`
   });
   if(r.error)return Response.json({error:r.error},{status:r.status});
+  // The phone's registered owner. Actions run for this account, never for a uid sent in the request.
+  const ownerUid=String(r.device.uid||"");
 
   try{
     // The claim is a transaction, so an approval can be decided only once across phone and web.
@@ -20,7 +22,7 @@ export async function POST(req){
     let message="";
     if(decision==="approve"&&claimed.tool){
       try{
-        message=await runApproval(claimed.tool,claimed.args);
+        message=await runApproval(claimed.tool,claimed.args,ownerUid,{approved:true});
       }catch(e){
         await releaseApproval(approvalId,e.message,String(deviceId));
         throw e;
