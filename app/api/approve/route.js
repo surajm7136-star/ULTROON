@@ -7,10 +7,11 @@ export async function POST(req){
   try{
     if(approvalId){
       // Chat-created approval: claim it first so the phone and the web cannot both run it.
-      await claimApproval(approvalId,decision,"web");
+      // Run the tool and args that were stored with the approval, never the ones sent in this request.
+      const stored=await claimApproval(approvalId,decision,"web");
       if(decision==="reject")return Response.json({ok:true,message:"Rejected. Nothing was done."});
       try{
-        const message=await runApproval(tool,args,uid);
+        const message=await runApproval(stored.tool,stored.args,uid,{approved:true});
         return Response.json({ok:true,message});
       }catch(e){
         await releaseApproval(approvalId,e.message,"web");
